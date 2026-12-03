@@ -63,10 +63,10 @@ def _live_mock() -> MockLLMClient:
 
 @pytest.fixture
 def scenario_dir(tmp_path, monkeypatch):
-    """Copied global-ai-live under tmp; runs resolve under <scenario>/runs/."""
-    dest = tmp_path / "global-ai-live"
+    """Copied live-toy-example under tmp; runs resolve under <scenario>/runs/."""
+    dest = tmp_path / "live-toy-example"
     shutil.copytree(
-        Path("scenarios/global-ai-live"), dest, ignore=shutil.ignore_patterns("runs")
+        Path("scenarios/live-toy-example"), dest, ignore=shutil.ignore_patterns("runs")
     )
     monkeypatch.setattr(fac, "LLM_CLIENT", _live_mock())
     return dest
@@ -153,6 +153,42 @@ def test_resolve_turn_advances_game(prepared_game):
     assert turn_payload(prepared_game, 1)["resolved"] is True
 
 
+PICKS = {"us-gov": "1", "us-labs": "2", "china": "1", "eu": "Hold firm"}
+
+
+def test_resolved_turn_carries_outcome(prepared_game):
+    resolve_turn(prepared_game, 1, PICKS)
+    payload = turn_payload(prepared_game, 1)
+    assert payload["outcome_md"].startswith("# Outcome – turn 1")
+    assert "Capability crept forward" in payload["outcome_md"]
+    assert "game is over" not in payload["outcome_md"]
+    assert turn_payload(prepared_game, 2)["outcome_md"] == ""
+
+
+def test_final_turn_shows_how_the_game_ended(prepared_game):
+    max_turns = game_state(prepared_game)["max_turns"]
+    for turn in range(1, max_turns + 1):
+        assert game_state(prepared_game)["finished"] is False
+        result = resolve_turn(prepared_game, turn, PICKS)
+    state = result["game"]
+    assert state["finished"] is True
+    assert state["pending_turn"] is None
+    assert state["completed_turns"] == max_turns
+    final = turn_payload(prepared_game, max_turns)
+    assert final["resolved"] is True
+    assert final["outcome_md"].startswith(f"# Final outcome – turn {max_turns}")
+    assert "Capability crept forward" in final["outcome_md"]
+    assert "**The game is over.**" in final["outcome_md"]
+
+
+def test_outcome_falls_back_to_narrative_for_older_games(prepared_game):
+    resolve_turn(prepared_game, 1, PICKS)
+    (Path(prepared_game) / "turn-01" / "live" / "outcome.md").unlink()
+    outcome = turn_payload(prepared_game, 1)["outcome_md"]
+    assert outcome.startswith("# Outcome – turn 1")
+    assert "Capability crept forward" in outcome
+
+
 def test_list_runs_sees_prepared_game(scenario_dir, prepared_game):
     runs = list_runs(str(scenario_dir))
     assert len(runs) == 1
@@ -195,7 +231,7 @@ def test_http_api_smoke(tmp_path, scenario_dir, prepared_game):
         assert status == 200 and "Facilitator" in body
 
         status, body = _get(server, "/api/scenarios")
-        assert status == 200 and "Global AI Live" in body
+        assert status == 200 and "Live Toy Example" in body
 
         run = prepared_game
         status, body = _get(server, f"/api/game?run={run}")

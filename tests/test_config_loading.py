@@ -228,7 +228,7 @@ def test_old_style_model_config_sets_summary_and_referee(tmp_path):
 
 
 def test_workshop_block_loads(tmp_path):
-    scenario = load_scenario("scenarios/global-ai-live")
+    scenario = load_scenario("scenarios/live-toy-example")
     assert scenario.config.workshop.audience.startswith("German politicians")
     assert "jargon-free" in scenario.config.workshop.tone
     assert "Audience:" in scenario.config.workshop.render_guidance()

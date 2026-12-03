@@ -31,10 +31,12 @@ from .live import (
     completed_turns,
     find_live_runs,
     find_live_scenarios,
+    is_game_over,
     newest_pending_turn,
     open_live_state,
     pending_live_turns,
     read_menus,
+    read_outcome,
     read_run_seed,
     resolve_pick,
     run_menu_turn,
@@ -103,11 +105,12 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "turns": turns,
         "pending_turn": newest_pending_turn(run_path),
         "completed_turns": completed_turns(run_path),
+        "finished": is_game_over(run_path, scenario.config.max_turns),
     }
 
 
 def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
-    """Briefing markdown plus structured menus for one turn (menus may be None)."""
+    """Briefing markdown, structured menus, and (once resolved) the outcome."""
     run_path = Path(run_dir)
     turn_dir = run_path / f"turn-{turn:02d}"
     briefing_path = turn_dir / "live" / "briefing.md"
@@ -122,6 +125,7 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
         "turn": turn,
         "briefing_md": briefing,
         "resolved": resolved,
+        "outcome_md": read_outcome(run_path, turn) if resolved else "",
         "menus": (
             {
                 aid: {
@@ -644,6 +648,7 @@ label { font-size: 13px; font-weight: 600; display: block; margin: 10px 0 4px; }
 <section id="screen-turn" class="card hidden">
   <h2 id="turn-title">Turn</h2>
   <div id="turn-nav" class="no-print" style="margin-bottom:10px"></div>
+  <div id="outcome" class="briefing"></div>
   <div id="briefing" class="briefing"></div>
   <div id="menus"></div>
   <div id="turn-msg"></div>
@@ -764,7 +769,10 @@ async function pollJob(jobId, title, onDone) {
 async function openGame(runDir, turn) {
   const game = await api("/api/game?run=" + encodeURIComponent(runDir));
   state.runDir = runDir; state.game = game;
-  const t = turn || game.pending_turn || (game.completed_turns != null ? game.completed_turns + 1 : 1);
+  let t = turn || game.pending_turn || (game.completed_turns != null ? game.completed_turns + 1 : 1);
+  // A finished game has no next turn: land on the last resolved one, whose
+  // outcome is how the game ended.
+  if (game.finished && !game.pending_turn && game.completed_turns) t = Math.min(t, game.completed_turns);
   await showTurn(Math.min(t, game.max_turns));
 }
 async function showTurn(n) {
@@ -775,18 +783,26 @@ async function showTurn(n) {
   $("screen-turn").classList.remove("hidden");
   $("turn-msg").innerHTML = "";
   $("confirm-box").classList.add("hidden");
-  $("turn-title").textContent = `Turn ${n} of ${state.game.max_turns} – ${state.game.name}`;
+  const ending = data.resolved && state.game.finished && n === state.game.completed_turns;
+  $("turn-title").textContent = ending
+    ? `Game over – turn ${n} of ${state.game.max_turns} – ${state.game.name}`
+    : `Turn ${n} of ${state.game.max_turns} – ${state.game.name}`;
   const nav = state.game.turns.map((t) =>
     `<button class="secondary" data-turn="${t.turn}" ${t.turn === n ? "disabled" : ""}>${t.turn}${t.resolved ? " ✓" : (t.has_menus ? " …" : "")}</button>`
   ).join(" ");
   $("turn-nav").innerHTML = nav || "";
   $("turn-nav").querySelectorAll("button[data-turn]").forEach((b) =>
     b.addEventListener("click", () => showTurn(Number(b.dataset.turn))));
-  $("briefing").innerHTML = md(data.briefing_md);
+  $("outcome").innerHTML = data.resolved ? md(data.outcome_md) : "";
+  $("briefing").innerHTML = data.resolved
+    ? "<details><summary>Briefing at the start of this turn</summary>" + md(data.briefing_md) + "</details>"
+    : md(data.briefing_md);
+  $("btn-resolve").classList.toggle("hidden", data.resolved);
+  $("btn-print").textContent = data.resolved ? "Print outcome" : "Print handouts";
   const box = $("menus");
-  if (!data.menus) {
+  if (data.resolved || !data.menus) {
     box.innerHTML = data.resolved
-      ? "<p><em>This turn is resolved; its menus were superseded by the next turn.</em></p>"
+      ? "<p><em>This turn is resolved.</em></p>"
       : '<div class="err">No menus for this turn yet. <button id="btn-prep" class="secondary">Prepare menus now</button></div>';
     const prep = $("btn-prep");
     if (prep) prep.onclick = prepareCurrent;
@@ -879,6 +895,11 @@ $("btn-confirm").addEventListener("click", async () => {
 });
 $("btn-print").addEventListener("click", () => {
   const d = state.turnData;
+  if (d.resolved) {
+    $("print-area").innerHTML = `<div class="sheet">${md(d.outcome_md)}</div>`;
+    window.print();
+    return;
+  }
   let h = `<div class="sheet"><h1>Briefing – turn ${d.turn}</h1>${md(d.briefing_md)}</div>`;
   if (d.menus) for (const aid of Object.keys(d.menus)) {
     const m = d.menus[aid];

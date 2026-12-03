@@ -142,7 +142,7 @@ def test_wrap_human_action_with_store():
 
 
 def test_has_store_tables_global_ai_live_has_none():
-    assert has_store_tables(load_scenario("scenarios/global-ai-live")) is False
+    assert has_store_tables(load_scenario("scenarios/live-toy-example")) is False
 
 
 # --- menu persistence roundtrip ---
@@ -328,14 +328,14 @@ def _live_mock() -> MockLLMClient:
 
 
 def _live_scenario_copy(tmp_path) -> Path:
-    """Copy global-ai-live to tmp so live runs sit in <scenario>/runs/<run>.
+    """Copy live-toy-example to tmp so live runs sit in <scenario>/runs/<run>.
 
     The framework resolves a run's scenario by walking up to runs/../, so a
     live run must live under a directory holding the scenario files.
     """
-    dest = tmp_path / "global-ai-live"
+    dest = tmp_path / "live-toy-example"
     shutil.copytree(
-        Path("scenarios/global-ai-live"), dest, ignore=shutil.ignore_patterns("runs")
+        Path("scenarios/live-toy-example"), dest, ignore=shutil.ignore_patterns("runs")
     )
     return dest
 
@@ -343,7 +343,7 @@ def _live_scenario_copy(tmp_path) -> Path:
 def test_live_menu_then_resolve_roundtrip(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     assert run_dir.name.startswith("live-")
 
@@ -397,7 +397,7 @@ def test_live_menu_then_resolve_roundtrip(tmp_path):
 def test_resolve_requires_menu(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     with pytest.raises(LiveError):
         run_resolve_turn(run_dir, 1, {"eu": "1"}, interactive=False)
@@ -406,7 +406,7 @@ def test_resolve_requires_menu(tmp_path):
 def test_resolve_rejects_unknown_actor_and_missing_picks(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     with pytest.raises(LiveError):
@@ -424,7 +424,7 @@ def test_menu_only_game_is_valid_pending(tmp_path):
 
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     report = check_run_integrity(run_dir)
@@ -439,7 +439,7 @@ def _full_picks():
 def test_resolve_no_auto_menu_skips_chaining(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     run_resolve_turn(
@@ -452,7 +452,7 @@ def test_resolve_no_auto_menu_skips_chaining(tmp_path):
 def test_chain_stops_past_max_turns(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     menus = {"eu": _menu()}
     assert (
@@ -462,7 +462,7 @@ def test_chain_stops_past_max_turns(tmp_path):
 
 
 def test_briefing_has_no_presenter_notes():
-    scenario = load_scenario("scenarios/global-ai-live")
+    scenario = load_scenario("scenarios/live-toy-example")
     text = render_briefing(scenario, 1, "July-December 2026", [])
     assert "Facilitator notes" not in text
     assert text.startswith("# Workshop briefing")
@@ -557,9 +557,9 @@ def _live_ns(**overrides):
 
 def _wizard_root(tmp_path):
     root = tmp_path / "scenarios"
-    dest = root / "global-ai-live"
+    dest = root / "live-toy-example"
     shutil.copytree(
-        Path("scenarios/global-ai-live"), dest, ignore=shutil.ignore_patterns("runs")
+        Path("scenarios/live-toy-example"), dest, ignore=shutil.ignore_patterns("runs")
     )
     return root, dest
 
@@ -690,7 +690,7 @@ def test_live_single_command_resolves_pending(tmp_path):
 def test_live_resolve_shows_progress(capsys, tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     out = capsys.readouterr().out
@@ -726,7 +726,7 @@ def test_unknown_models_still_warn(capsys):
 def test_apply_config_overrides_sets_language():
     from scenario_lab.cli import apply_config_overrides
 
-    scenario = load_scenario("scenarios/global-ai-live")
+    scenario = load_scenario("scenarios/live-toy-example")
     assert scenario.config.output_language in (None, "English")
     apply_config_overrides(scenario, ["output_language=German"])
     assert scenario.config.output_language == "German"
@@ -798,7 +798,7 @@ def test_latest_llm_actors_falls_back_to_earlier_record(tmp_path):
 def test_explicit_empty_mode_returns_game_to_all_human(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(
         scenario, output_manager, run_dir, 1, max_options=3,
@@ -823,7 +823,7 @@ def test_explicit_empty_mode_returns_game_to_all_human(tmp_path):
 def test_mixed_mode_menu_skips_llm_actors(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     menus = run_menu_turn(
         scenario, output_manager, run_dir, 1, max_options=3,
@@ -839,7 +839,7 @@ def test_mixed_mode_menu_rejects_unknown_actor(tmp_path):
 
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     with pytest.raises(LiveError):
         _menu(
@@ -851,7 +851,7 @@ def test_mixed_mode_menu_rejects_unknown_actor(tmp_path):
 def test_mixed_mode_resolve_plays_llm_actor(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(
         scenario, output_manager, run_dir, 1, max_options=3,
@@ -874,7 +874,7 @@ def test_mixed_mode_resolve_plays_llm_actor(tmp_path):
 def test_mixed_mode_rejects_pick_for_llm_actor(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(
         scenario, output_manager, run_dir, 1,
@@ -896,7 +896,7 @@ def test_regenerating_all_human_menus_keeps_all_human(tmp_path):
 
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
 
     def _menu_ns(turn, llm_actors):
@@ -935,7 +935,7 @@ def _negotiating_live_game(tmp_path, llm_actors):
 
     scenario = load_scenario(scenario_path)
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(
         scenario, output_manager, run_dir, 1, max_options=3,
@@ -991,7 +991,7 @@ def test_resolve_extra_overrides_recorded_for_chained_menus(tmp_path):
 
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     run_resolve_turn(

@@ -3609,7 +3609,7 @@ def run_live_command(args, input_fn=input, llm_client=None) -> int:
         print(
             f"❌ No live-ready scenarios under {args.scenarios}. A scenario "
             "becomes live-ready by declaring a `workshop:` block in "
-            "scenario.yaml (see scenarios/global-ai-live)."
+            "scenario.yaml (see scenarios/live-toy-example)."
         )
         return 1
     if len(scenarios) == 1:

@@ -534,6 +534,75 @@ def write_handouts(
     return paths
 
 
+def render_outcome(
+    scenario: Scenario,
+    turn: int,
+    time_period: str,
+    triggered_events: list[dict],
+    narrative: str,
+    final: bool,
+) -> str:
+    """Render the printable handout for what a resolved turn produced.
+
+    Mid-game the same narrative reappears in the next turn's briefing; after
+    the final turn this is the only place the room can read how it ended.
+    """
+    title = "Final outcome" if final else "Outcome"
+    lines = [f"# {title} – turn {turn} ({time_period})", "", narrative.strip(), ""]
+    lines += [
+        "## World metrics after the turn",
+        "",
+        "| Metric | Value | Range | Unit |",
+        "| --- | --- | --- | --- |",
+    ]
+    for metric in scenario.metrics.metrics.values():
+        lines.append(
+            f"| {metric.id} | {metric.value:g} "
+            f"| {metric.min_value:g}–{metric.max_value:g} | {metric.unit or '–'} |"
+        )
+    lines += ["", "## Events this turn", ""]
+    if triggered_events:
+        lines += [f"- **{event.get('id')}**" for event in triggered_events]
+    else:
+        lines.append("No special events occurred this turn.")
+    if final:
+        lines += ["", "**The game is over.**"]
+    lines.append("")
+    return "\n".join(lines)
+
+
+def outcome_path(run_dir: Path, turn: int) -> Path:
+    """Where a resolved turn's outcome handout lives."""
+    return run_dir / f"turn-{turn:02d}" / MENU_DIRNAME / "outcome.md"
+
+
+def read_outcome(run_dir: Path, turn: int) -> str:
+    """A resolved turn's outcome handout, or "" when the turn is unresolved.
+
+    Games resolved before outcome handouts existed have only the Game
+    Master's narrative, which is shown as-is.
+    """
+    path = outcome_path(run_dir, turn)
+    if path.exists():
+        return path.read_text(encoding="utf-8")
+    narrative = run_dir / f"turn-{turn:02d}" / "4-world-state.md"
+    if narrative.exists():
+        return f"# Outcome – turn {turn}\n\n" + narrative.read_text(encoding="utf-8")
+    return ""
+
+
+def is_game_over(run_dir: Path, max_turns: int) -> bool:
+    """Whether a live game has no turns left: all played, or terminated early."""
+    try:
+        summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    if isinstance(summary, dict) and summary.get("termination"):
+        return True
+    done = completed_turns(run_dir)
+    return done is not None and done >= max_turns
+
+
 def open_live_state(
     target: Path, turn: int, initial_state: Optional[Path] = None
 ) -> tuple[Scenario, Optional[Path]]:
@@ -1112,6 +1181,17 @@ def run_resolve_turn(
             output_manager.record_termination(turn, triggered)
 
         output_manager.save_costs(orchestrator.get_run_costs(), merge_existing=True)
+
+        game_over = triggered is not None or turn >= scenario.config.max_turns
+        live_dir(run_dir, turn)
+        outcome_path(run_dir, turn).write_text(
+            render_outcome(
+                scenario, turn, time_period, triggered_events, narrative, game_over
+            ),
+            encoding="utf-8",
+        )
+        if game_over:
+            print(f"\nFinal outcome handout: {outcome_path(run_dir, turn)}")
 
         result = TurnResult(
             turn=turn,
