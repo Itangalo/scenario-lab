@@ -250,6 +250,36 @@ def annotate(prompt: str, provenance: Optional[dict]) -> str:
     return "\n\n".join(out)
 
 
+def fixed_background_section(scenario_dir: Path) -> list[str]:
+    """Show what every prompt from turn 2 on asserts as fixed, and from which file.
+
+    The block outranks the evolving narrative for the rest of the run, so a
+    dated fact in it (a starting gap, a recent decision) stays true no matter
+    what happens. Without fixed-facts.md the whole of context.md fills it,
+    which is the case worth a warning.
+    """
+    fixed = scenario_dir / "background" / "fixed-facts.md"
+    if fixed.exists():
+        text = fixed.read_text(encoding="utf-8").strip()
+        return [
+            "From turn 2, every prompt carries `background/fixed-facts.md` as fixed "
+            "background that outranks the narrative. Check that each line must hold for "
+            "the whole run, and that nothing describes the starting situation:",
+            "",
+            "```markdown",
+            text or "(empty – no fixed background block is rendered)",
+            "```",
+        ]
+    return [
+        "**No `background/fixed-facts.md`.** From turn 2, every prompt carries the whole of "
+        "`background/context.md` as fixed background that outranks the narrative. Anything "
+        "in it that describes the starting situation – who leads, a recent decision, a "
+        "dated figure – is re-asserted as permanent for the rest of the run. If the context "
+        "contains anything meant to change, write a `fixed-facts.md` with only the facts "
+        "that must hold all run.",
+    ]
+
+
 def coverage_haystack(transcripts: list[str]) -> str:
     """All prompt text seen, for the source coverage table."""
     return "\n".join(transcripts)
@@ -301,6 +331,7 @@ def main() -> int:
             "- Nothing contradicts anything else: the scenario's own prompt overrides say the same thing as the templates they replace",
             "- No leakage: nothing here tells the actor something the scenario means it to infer",
             "- Numbers, thresholds and category names match the scenario definition exactly",
+            "- From turn 2: the Fixed Background block holds only facts that must hold for the whole run, nothing that describes the starting situation (see the README)",
             "",
             "# ═══ WHERE EACH BLOCK CAME FROM ═══",
             "",
@@ -322,7 +353,9 @@ def main() -> int:
         ]
         target = out_dir / f"{name}.md"
         target.write_text("\n".join(body), encoding="utf-8")
-        written.append((name, str(target.relative_to(scenario_dir))))
+        written.append(
+            (name, str(target.relative_to(scenario_dir)) if target.is_relative_to(scenario_dir) else str(target))
+        )
 
     index = [
         "# Prompt sign-off",
@@ -347,6 +380,9 @@ def main() -> int:
             "",
             "Re-run the source run with `--log-llm-io` and at least two turns to fill these in.",
         ]
+
+    index += ["", "## Fixed background (turn 2 onward)", ""]
+    index += fixed_background_section(scenario_dir)
 
     index += [
         "",

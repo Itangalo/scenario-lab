@@ -92,12 +92,29 @@ Assumptions, not asserted as fact in `background/context.md`. Carry the
 
 Draft in this order (each file informs the next):
 
-1. `background/context.md` – world state at start, grounded in source material
-2. `metrics.md` – with reference points for interpretability (format: see
+1. `background/context.md` – world state at start, grounded in source material.
+   Only turn 1 sees it; from turn 2 the Game Master's narrative replaces it.
+   Put the starting situation here: dated facts, who leads by how much,
+   recent decisions.
+2. `background/fixed-facts.md` – the short list of facts that must hold for
+   the whole run, written as facts, not narration. Always write it when the
+   context contains anything meant to change: without this file, the whole
+   of `context.md` is re-sent from turn 2 as fixed background that outranks
+   the narrative, so a starting gap or a recent decision becomes permanent.
+   Nothing in it may contradict `context.md`.
+3. `metrics.md` – with reference points for interpretability (format: see
    technical reference; reference points make GM updates much better)
-3. `background/actors/<id>.md` – one per actor: incentives, resources,
-   behavioral tendencies; conflicting interests between actors are essential
-4. `events.md` – exogenous uncertainties; conditions + probabilities; prefer
+4. `background/actors/<id>.md` – one per actor: incentives, resources,
+   behavioral tendencies; conflicting interests between actors are essential.
+   The actor's prompts carry this file in every turn, so describe what stays
+   true about the actor, not its starting situation (that goes in
+   `context.md`). Goals go under `### Statements` as
+   `` - `id` (position|commitment|identity): text `` – see the technical
+   reference for the format and `docs/ARCHITECTURE.md` for what the tiers
+   mean. Write the long description as plain paragraphs: any other `##` or
+   `###` heading cuts the text below it out of every prompt. Keep authoring
+   notes out of the file; everything in it reaches a prompt.
+5. `events.md` – exogenous uncertainties; conditions + probabilities; prefer
    `can_repeat: false` for structural shifts. Where a Metaculus, Manifold or
    Polymarket question tracks the same outcome, record the anchor on the event
    (`**Market:**` URL, `**Retrieved:**` date, `**Market probability:**`
@@ -108,10 +125,10 @@ Draft in this order (each file informs the next):
    market odds are unconditional and dated while the event is conditional and
    per-turn. The pointer is also what lets the `update-scenario` skill
    re-check it later.
-5. `metric-rules.md` – starting "physics"; few, clear, quantitative. See
+6. `metric-rules.md` – starting "physics"; few, clear, quantitative. See
    **Writing metric-rules.md** below for the form; it is the file that most
    often reads well and works badly.
-6. `scenario.yaml` – config; the framework defaults already give you
+7. `scenario.yaml` – config; the framework defaults already give you
    `openrouter:meta/muse-spark-1.3-contributor` with `reasoning_effort: minimal`
    and `max_tokens: 3000` on every task, so omit `llm` unless a task needs
    otherwise. Also consider `rule_evolution.freeze_until_turn: 2`,
@@ -123,8 +140,8 @@ Draft in this order (each file informs the next):
    – `validate` checks they exist, and `synthesize` uses them to answer the
    question with evidence rather than impressions. A scenario with no declared
    questions can still be synthesized, but only generically.
-7. `constitution.md` – only if the domain has hard plausibility constraints
-8. `design-notes.md` – central question, key design decisions, assumptions,
+8. `constitution.md` – only if the domain has hard plausibility constraints
+9. `design-notes.md` – central question, key design decisions, assumptions,
    weak spots, ideas deliberately left out
 
 ## Writing metric-rules.md
@@ -311,6 +328,9 @@ Smoke-test quality checklist:
 - Narrative contains friction/setbacks, not smooth consensus
 - Rules changelog is grounded, not rewriting physics every turn
 - Nothing in the run contradicts source material or the constitution
+- Facts from the starting context that were meant to change do change: in turn 2
+  and later, the fixed-background block holds `fixed-facts.md`, not the
+  dated opening
 - The rule set is still small enough to be applied consistently — see Rule
   Economy above, and check the constitutional-check artifacts for unresolved
   violations, which are the earliest sign that it is not

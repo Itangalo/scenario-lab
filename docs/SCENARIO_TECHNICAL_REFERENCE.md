@@ -540,7 +540,9 @@ When the scenario declares a `store:` block, this file is additionally rendered 
 
 ## `background/context.md`
 
-`background/context.md` is loaded as raw markdown text and used as initial world narrative.
+`background/context.md` is loaded as raw markdown text and used as initial world narrative. It is the world state in turn 1 only; from turn 2 the Game Master's narrative replaces it. That makes it the place for the starting situation: dated facts, who leads by how much, recent decisions.
+
+From turn 2, every prompt also carries a fixed-background block that outranks the narrative. Without `background/fixed-facts.md` that block is the whole of `context.md`, so any dated fact in the context is re-asserted as permanent for the rest of the run. If the context describes a starting situation that is meant to change, write a `fixed-facts.md` (below).
 
 ## `background/fixed-facts.md` (optional)
 
@@ -625,9 +627,10 @@ One sentence.
 ## Long description
 Detailed actor context.
 
-### Initial goals
-- Goal 1
-- Goal 2
+### Statements
+- `statement_id` (position): A working stance that moves with strategy
+- `other_id` (commitment): A staked position whose reversal costs something
+- `third_id` (identity): What the actor would have to stop being to drop
 
 ### Behavioral traits
 - Trait 1
@@ -638,16 +641,24 @@ Parsing behavior:
 
 - `# ...` sets actor display name
 - `## Short description` is parsed into `short_description`
-- `## Long description` is parsed into `long_description`
-- `### Initial goals` is parsed into `initial_goals`
+- `## Long description` is parsed into `long_description`. Paragraphs are joined into one block of text.
+- `### Statements` is parsed into the actor's statement ledger. Each entry must have the form `` - `id` (position|commitment|identity): text ``; ids are lowercase letters, digits and underscores, unique per actor. A malformed entry is a load error. A line that does not start a new entry is read as a continuation of the entry above. Tier semantics and the change mechanism are described in `docs/ARCHITECTURE.md` ("Actor Statement Ledgers").
 - `### Behavioral traits` (and `### Behavioural traits` / `### Traits`) is parsed into `behavioral_traits`
-- goals/traits support `-`, `*`, and numbered list items (`1.`)
-- legacy `## Initial goals` / `## Behavioral traits` sections are not parsed as goals/traits
+- statements and traits support `-`, `*`, and numbered list items (`1.`)
+- `### Initial goals` no longer exists; the loader rejects it with an error pointing to `### Statements`
+- **Any other `##` or `###` heading ends the section it is in, and the text under it is dropped.** A subheading inside the long description (for example `### Internal debate`) silently cuts everything from that point out of every prompt. Write the long description as plain paragraphs, or use bold lead-ins instead of headings.
+- Everything in the file reaches a prompt: the long description, statements and traits go to the actor's own prompts every turn, and the short description is shown to the other actors. Authoring notes, review markers and open questions therefore do not belong in actor files; keep them in `design-notes.md`.
+
+Which prompts see what:
+
+- The actor's own prompts get its long description, statement ledger and traits, in every turn of the run. Write the file as what stays true about the actor throughout the run; anything that describes the situation at the start (who leads by how much, a recent decision) belongs in `background/context.md`, which only turn 1 sees.
+- Other actors and the Game Master see only the short description. What an actor knows privately reaches the world only through what it does.
 
 Validation warnings are emitted when an actor is missing:
 
+- display name
 - short description
-- initial goals
+- statements
 - behavioral traits
 
 ## Prompt Overrides
