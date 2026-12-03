@@ -77,8 +77,8 @@ class Metrics:
                 self.metrics[metric_id].clamp()
 
 
-def build_expression_env(scenario: "Scenario") -> dict[str, float]:
-    """Variable environment for event eligibility gates: metrics plus regime flags.
+def build_expression_env(scenario: "Scenario", turn: Optional[int] = None) -> dict[str, float]:
+    """Variable environment for event eligibility gates: metrics, regime flags, turn.
 
     Gate expressions may reference metric ids directly and one flag per known
     trajectory regime (`is_fast`, `is_plateau`, `is_rlvr_limited`). The regime
@@ -86,6 +86,10 @@ def build_expression_env(scenario: "Scenario") -> dict[str, float]:
     apply_initial_state folds into scenario.context; without a draw all flags
     are 0. Flags are floats so the sandboxed evaluator needs nothing beyond its
     arithmetic vocabulary.
+
+    When `turn` is given it is exposed as `turn`, so a single event can be
+    bound to specific turns (`turn == 1 or turn == 3`). Without it a gate that
+    names `turn` raises NameError, which callers already treat as a defect.
     """
     env = scenario.metrics.to_env()
     import re
@@ -95,6 +99,8 @@ def build_expression_env(scenario: "Scenario") -> dict[str, float]:
     env["is_fast"] = 1.0 if regime == "FAST" else 0.0
     env["is_plateau"] = 1.0 if regime == "PLATEAU" else 0.0
     env["is_rlvr_limited"] = 1.0 if regime == "RLVR-LIMITED" else 0.0
+    if turn is not None:
+        env["turn"] = float(turn)
     return env
 
 

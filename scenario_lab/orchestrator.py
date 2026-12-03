@@ -1240,7 +1240,7 @@ class Orchestrator:
 
                     try:
                         gate_open = eval_boolean_expression(
-                            event_obj.eligible, build_expression_env(self.scenario)
+                            event_obj.eligible, build_expression_env(self.scenario, turn)
                         )
                     except (NameError, ValueError, TypeError, SyntaxError) as exc:
                         print(

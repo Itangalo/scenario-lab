@@ -488,6 +488,14 @@ Canonical event block format:
 
 `Eligible` is the sixth field the parser reads: a deterministic gate evaluated in Python against current metric values.
 
+A gate may reference metric ids, the regime flags `is_fast`, `is_plateau` and `is_rlvr_limited`, and `turn` (the current turn number, starting at 1). A false gate hides the event from the events prompt and rejects any candidate for it. `turn` is the way to bind a single event to specific turns:
+
+```markdown
+**Eligible:** turn == 1 or turn == 3 or turn == 5
+```
+
+Gates combine freely, e.g. `turn >= 4 and public_sentiment_to_ai < 30`. For a family of mutually exclusive events that resolves in set turns, use an event group with `due_turns` instead (see `event_groups` above). Validation evaluates every gate against starting values with `turn = 1`, rejects names that are not metrics, flags or `turn`, and warns when a gate says `turn == N` for an `N` outside `1..max_turns`.
+
 Optional market anchor – a silent property for scenario builders (snapshot, never fetched during a run, **never rendered into a prompt**):
 
 ```markdown

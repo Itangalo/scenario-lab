@@ -445,11 +445,12 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
                 )
 
         # Eligibility gates are evaluated by Python, so their identifiers must
-        # be metrics (events cannot be expressed), the expression must parse,
-        # and it must evaluate against the starting values.
+        # be metrics, regime flags or `turn` (events cannot be expressed), the
+        # expression must parse, and it must evaluate against the starting
+        # values in turn 1.
         if event.eligible:
             gate_metrics = extract_metric_references(event.eligible)
-            allowed_gate_names = valid_metric_ids | {"is_fast", "is_plateau", "is_rlvr_limited"}
+            allowed_gate_names = valid_metric_ids | {"is_fast", "is_plateau", "is_rlvr_limited", "turn"}
             for metric in gate_metrics:
                 if '_' in metric and metric not in allowed_gate_names:
                     errors.append(
@@ -459,7 +460,7 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
             try:
                 from .models import build_expression_env
 
-                eval_boolean_expression(event.eligible, build_expression_env(scenario))
+                eval_boolean_expression(event.eligible, build_expression_env(scenario, turn=1))
             except (NameError, ValueError, TypeError, SyntaxError, ZeroDivisionError) as exc:
                 errors.append(
                     f"Event '{event.id}' eligibility gate '{event.eligible}' could not be "
@@ -488,6 +489,30 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
                 )
 
     return errors
+
+
+_TURN_EQUALS_RE = re.compile(r"\bturn\s*==\s*(\d+)\b")
+
+
+def validate_turn_gates(scenario: Scenario) -> List[str]:
+    """Warn when an eligibility gate pins `turn ==` a turn the run never reaches.
+
+    Such a clause can never be true, which usually means the gate was written
+    for a different max_turns. Only literal `turn == N` is checked.
+    """
+    warnings: List[str] = []
+    max_turns = scenario.config.max_turns
+    for event in scenario.events:
+        if not event.eligible:
+            continue
+        for match in _TURN_EQUALS_RE.finditer(event.eligible):
+            value = int(match.group(1))
+            if value < 1 or value > max_turns:
+                warnings.append(
+                    f"Event '{event.id}' eligibility gate names turn {value}, "
+                    f"outside 1..{max_turns}; that clause can never be true"
+                )
+    return warnings
 
 
 def is_formula_probability(prob_str: str, valid_metrics: Set[str]) -> bool:
@@ -1322,6 +1347,7 @@ def validate_scenario(scenario_path: Path) -> ValidationResult:
     # 6. Comprehensive Validation (New)
     warnings.extend(validate_event_fields(scenario_path))
     errors.extend(validate_metric_references(scenario))
+    warnings.extend(validate_turn_gates(scenario))
     event_probability_errors, event_probability_warnings = validate_event_probabilities(scenario)
     errors.extend(event_probability_errors)
     warnings.extend(event_probability_warnings)

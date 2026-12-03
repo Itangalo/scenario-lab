@@ -559,7 +559,7 @@ class PromptBuilder:
 
         # Build context
         context = self._get_common_context(turn)
-        context["events_list"] = self._format_events_list()
+        context["events_list"] = self._format_events_list(turn)
         context["event_history"] = self._format_event_history(turn)
 
         emergent = self.scenario.config.emergent_events
@@ -1114,11 +1114,11 @@ class PromptBuilder:
         system_template = self.jinja_env.from_string(template_text)
         return system_template.render(constitution=self.scenario.constitution)
 
-    def _format_events_list(self) -> str:
+    def _format_events_list(self, turn: Optional[int] = None) -> str:
         """Format available events for the events prompt.
 
         Events carrying an `Eligible:` gate that evaluates false against the
-        current metrics are left out entirely: the model cannot list what it is
+        current metrics (and `turn`, when given) are left out entirely: the model cannot list what it is
         not shown, so deterministic thresholds never depend on prose discipline.
         """
         from .validator import eval_boolean_expression
@@ -1131,7 +1131,7 @@ class PromptBuilder:
 
             if event.eligible:
                 try:
-                    if not eval_boolean_expression(event.eligible, build_expression_env(self.scenario)):
+                    if not eval_boolean_expression(event.eligible, build_expression_env(self.scenario, turn)):
                         continue
                 except (NameError, ValueError, TypeError, SyntaxError) as exc:
                     # A broken expression must not silently hide an event; show
