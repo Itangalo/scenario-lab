@@ -391,8 +391,10 @@
 
 **Condition:** No conditions
 
+**Eligible:** turn >= 2
+
 **Probability:** catastrophic_risk * catastrophic_risk / 40000
 
-**Can repeat:** No
+**Can repeat:** Yes
 
 **Description:** A global catastrophe happens this turn: an event the world will need several years to recover from. The Game Master decides which kind from the run's own path, choosing what the narrative has actually built toward: a major loss of control over AI systems, a hot conflict between great powers, an engineered pandemic or an extreme and unchecked concentration of power. global_catastrophe is set to 1 this turn, which ends the run.

@@ -398,3 +398,64 @@ New listed event `global_catastrophe_strikes`: probability `catastrophic_risk * 
 - Unlike batch v3, the Geneva arm did not keep risk low: three of five Geneva runs were at risk 60 after turn 1 although the agreement fired, two of them with a Taiwan Strait crisis in the same turn. With 5 runs per arm this may be noise, but the arm comparison now rests on fewer turns per run and should be read with that in mind.
 - Survivorship: means per turn are taken over surviving runs only, so late-turn means understate risk in the arm with more catastrophes.
 - Dashboard: runs that end in a catastrophe are not marked partial. `build_run_dashboard.py` recognized them through the `global_catastrophe` metric; its check on `summary.status == "terminated"` never matched (the summary records `termination` instead), so it now checks that key too.
+
+## Batch v5 (TANDEM 2026-12-03)
+
+Catastrophe hazard halved to `catastrophic_risk * catastrophic_risk / 40000` (about 4% at the starting risk of 40, 16% at 80, 25% at 100). The Game Master applied the new formula correctly in the turns checked.
+
+`runs/batch-v5/`: 20 base + 20 Geneva runs, 6 turns, concurrency 6. No failed runs. Cost $1.56. 16 warnings that the metric-rules output was truncated and 2 rule-format warnings; none stopped a run.
+
+- Catastrophes: base 12 of 20 (60%, Wilson 95% interval 39–78%), Geneva 4 of 20 (20%, 8–42%). Cumulative by turn 1–6: base 0, 0, 20, 35, 50, 60%; Geneva 0, 5, 5, 10, 20, 20%. Difference 40 points, bootstrap 95% interval 10–65 points, Fisher exact p ≈ 0.02. Every catastrophe came from `global_catastrophe_strikes`; none was set by the narrative alone.
+- Kinds (read from the final turn's narrative): base – loss of control 5, US–China hot conflict 4, both together 2, AI-enabled cyberattacks on infrastructure with great-power confrontation 1. Geneva – loss of control 2, hot conflict with infrastructure loss 1, infrastructure failure with confrontation 1. Unlike batch v4, the kind no longer splits cleanly by arm.
+- Mean `catastrophic_risk` per turn, ended runs carried forward at their last values: base 49, 57, 67, 74, 78, 81; Geneva 33, 40, 47, 58, 65, 71. Survivors only at the end: base 84 (8 runs), Geneva 66 (16 runs). The Geneva gap is largest early and narrows as risk climbs in both arms.
+- Expected vs realized: the runs' own risk paths imply 46% catastrophes in base and 32% in Geneva (mean chance of getting through without one: about 63% and 73%). Realized: 60% and 20%. The realized gap is wider than the risk paths imply, which at n=20 is within chance.
+- End values, carried forward (base / Geneva): automation Northlight 69 / 65, Vantage 73 / 70, Tianqiao 59 / 52; `international_coordination` 56 / 58; `us_china_tension` 91 / 91. Coordination and tension converge by the end; the Geneva effect shows mainly in risk and in somewhat lower automation.
+- Some runs end with a low `catastrophic_risk` in the turn the catastrophe struck (40 and 45 in two base runs), so carrying the last values forward can pull means down. The Game Master does not raise risk when a catastrophe happens; worth a line in the metric rules if risk after a catastrophe should read as 100.
+- Dashboard: `scripts/build_run_dashboard.py` now detects termination from `scenario.yaml`, shows the cumulative share of runs ended per arm (realized and expected from the risk paths), the implied per-turn probability per run and arm, and uses all runs in metric means by carrying ended runs forward (with a survivors-only toggle).
+
+## Batch v6 and pooled v5+v6 (TANDEM 2026-12-04)
+
+`runs/batch-v6/`: 30 base + 30 Geneva runs, 6 turns, same scenario files as batch v5, so the two batches are pooled below (50 runs per arm). No failed runs and no run ended early except on `global_catastrophe`; the batch logs show one transient OpenRouter DNS error that was retried, and 29 warnings that metric-rules output was truncated.
+
+### Contamination: Geneva runs where the agreement was not signed
+
+The Geneva variant forces `geneva_pacing_agreement` in turn 1, and the event fired in all 50 Geneva runs. But the Game Master often narrated the summit as failing. Classification from each run's turn-1 world state:
+
+- (a) signed and in force: 24 runs (v5 9, v6 15).
+- (b) signed but hollow at once – no inspections or only self-reporting: 4 runs (v5 `233347`, `234015`; v6 `121729`, `122212`).
+- (c) narrated as not signed or failed: 22 runs. v5: `232730`, `232848`, `232914`, `233054`, `233153`, `233210`, `233607`, `233705`, `233855`. v6: `120936`, `121128`, `121316`, `121435`, `121557`, `121740`, `122210`, `122233`, `122626`, `122653`, `122719`, `122847`, `122953`. Typical wording: "The pacing agreement is not signed", "Geneva fails to bind", "It collapsed." `122719` and v5 `232848` produced a weaker declaration with a hotline but no caps or inspections; they are counted as (c).
+
+So 44 percent of the Geneva arm does not test the treatment. The narrative usually follows the actors: the US (lobbied by Vantage) refuses binding caps and China refuses foreign inspection, and the Game Master lets the actors' refusals override the forced event. The (c) runs behave like base runs: turn-1 risk 48 (base 48, (a) 21), end coordination 49, tension 93.
+
+### Second problem: catastrophe event fired but not enacted
+
+In 7 runs `global_catastrophe_strikes` is logged as triggered (roll below probability in `1-event-evaluations.json`), but the world state never mentions a catastrophe, `global_catastrophe` stays 0 and the run continues: v5 base `232103` (turn 3); v6 base `114713`, `115204`, `120416` (turn 1), `120610` (turn 3); v6 Geneva `122210`, `122653` (turn 1, both (c)). Five of seven were in turn 1 at a probability of 4 percent, as if the Game Master judged a catastrophe in the first half-year implausible. Batch v5 missed this for `232103`: its counts and the 46% expected share were right, but one firing there was silently dropped. The counts below use the flag; a sensitivity line counts these firings as catastrophes.
+
+### Pooled results, base vs Geneva (n = 50 each)
+
+- Catastrophes: base 21 (42%, Wilson 95% interval 29–56%), Geneva 8 (16%, 8–29%). By batch: v5 12/20 vs 4/20, v6 9/30 vs 4/30.
+- Cumulative share by turn 1–6: base 0, 2, 14, 22, 32, 42%; Geneva 0, 6, 6, 10, 14, 16%.
+- Kinds: base – loss of control 7, US–China hot conflict 6, both together 5, infrastructure breakdown with great-power confrontation (no war) 2, engineered pandemic fused with hot conflict 1. Geneva – loss of control 4, hot conflict 2, both 1, infrastructure failure with confrontation 1.
+- Mean `catastrophic_risk` per turn, ended runs carried forward: base 48, 58, 68, 76, 78, 81; Geneva 34, 39, 45, 54, 58, 65. Survivors at the end: base 79 (29 runs), Geneva 63 (42 runs).
+- Expected share from the risk paths (sum of risk²/40000 over turns played): base 52%, Geneva 32%. Realized 42% and 16%: both arms below expectation, partly because of the 7 unenacted firings.
+- End values, carried forward (base / Geneva): automation Northlight 70 / 66, Vantage 75 / 70, Tianqiao 60 / 53; `international_coordination` 56 / 61; `us_china_tension` 90 / 88; `public_concern` 95 / 92.
+- Difference in catastrophe share: 26 points, bootstrap 95% interval 10–42, Fisher exact p = 0.008.
+
+### Effect of the contamination
+
+- Excluding (c) runs (Geneva n = 28): 1 catastrophe (4%). Difference 38 points, bootstrap 23–54, Fisher p < 0.001.
+- Only (a) runs (n = 24): 1 catastrophe (4%, Wilson 1–20%). Difference 38 points, bootstrap 22–54, Fisher p < 0.001. Mean risk per turn 21, 26, 32, 41, 45, 52; end coordination 70, tension 82, Tianqiao automation 48.
+- The (c) runs alone: 7 of 22 (32%), against 42% in base (Fisher p = 0.45).
+- Counting the unenacted firings as catastrophes: base 26/50 vs Geneva 10/50, difference 32 points (p = 0.002); base vs (a) only 26/50 vs 1/24 (p < 0.001).
+- Caveat: (a) vs (c) is decided by the Game Master after the actors' turn-1 moves, so the (a) subset is self-selected and overstates the agreement's effect. The intention-to-treat figure (26 points) understates what a signed agreement does in the model; the truth for "an agreement that is actually signed" lies between, and the clean fix is to make the forced event binding on the narrative rather than to filter afterwards.
+
+### Next steps
+
+- Reword `geneva_pacing_agreement` (or the variant's patch) so the agreement is signed as a fact of the turn, with actors free to comply, cheat or withdraw later, and tell the Game Master that a forced event cannot be narrated away.
+- Make `global_catastrophe_strikes` binding in the same way: when it fires, the narrative must contain the catastrophe and the flag must be set. Consider a validator check that a triggered `global_catastrophe_strikes` always comes with `global_catastrophe = 1`.
+- Dashboard rebuilt from all 100 runs; it does not yet separate (a), (b) and (c) runs.
+
+## Catastrophe event: repeatable, not in turn 1 (TANDEM 2026-12-04)
+
+- In batches v5–v6 the Game Master ignored `global_catastrophe_strikes` all 5 times it fired in turn 1, and honoured it 29 of 31 times from turn 2 on. Johan sees the override as a feature (the Game Master refuses a catastrophe the story has not built toward), but an ignored firing used the event up, leaving runs at risk 86–100 with no chance of catastrophe.
+- The event is now `Can repeat: Yes` (an ignored firing rolls again next turn; an honoured one ends the run) and gated `Eligible: turn >= 2`.
