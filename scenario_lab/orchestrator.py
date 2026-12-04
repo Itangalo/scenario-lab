@@ -839,6 +839,7 @@ class Orchestrator:
         force_ids: set,
         triggered: list,
         evaluations: list,
+        suppress_ids: Optional[set] = None,
     ) -> None:
         """Settle every mutually exclusive family that is live this turn.
 
@@ -847,14 +848,21 @@ class Orchestrator:
         for the others. An ``exactly_one`` group resolves even when the events
         step listed none of its members: that is the whole point of declaring
         one, and the default member carries it.
-        """
-        from .event_groups import resolve_group
 
+        A forced member wins its group, in any turn: forcing overrides
+        ``due_turns`` as it overrides an event's own gate. A member suppressed
+        this turn never fires, even when the default or the run's history would
+        elect it; the group then fires nothing.
+        """
+        from .event_groups import GroupResolution, resolve_group
+
+        suppress_ids = suppress_ids or set()
         for group in groups:
-            if not group.is_due(turn):
+            if not self._group_live(group, turn, force_ids):
                 continue
+            forced_members = tuple(m for m in group.members if m in force_ids)
             pending = pending_groups.get(group.id, [])
-            if not pending and group.resolution != "exactly_one":
+            if not pending and group.resolution != "exactly_one" and not forced_members:
                 continue
 
             weights = group_weights.get(group.id, {})
@@ -865,15 +873,23 @@ class Orchestrator:
                 roll,
                 event_log=self.scenario.event_log,
                 turn=turn,
-                forced=tuple(m for m in group.members if m in force_ids),
+                forced=forced_members,
             )
+            if outcome.chosen is not None and outcome.chosen in suppress_ids:
+                outcome = GroupResolution(
+                    group.id, None, "suppressed", f"'{outcome.chosen}' suppressed by event override"
+                )
 
             for evaluation in pending:
                 member_id = evaluation.get("id")
                 evaluation["group_roll"] = roll
                 evaluation["group_basis"] = outcome.basis
+                if member_id in suppress_ids:
+                    evaluation["suppressed"] = True
                 if member_id == outcome.chosen:
                     evaluation["triggered"] = True
+                    if outcome.basis == "forced":
+                        evaluation["forced"] = True
                 else:
                     evaluation["triggered"] = False
                     evaluation["suppressed_by_group"] = group.id
@@ -892,6 +908,11 @@ class Orchestrator:
                 )
                 continue
 
+            # Measured before the occurrence is recorded, which would otherwise
+            # make every forced one-shot look already spent.
+            bypassed = (
+                self._forced_bypasses(event_obj, turn) if outcome.basis == "forced" else []
+            )
             print(
                 f"  ✓ Event triggered: {outcome.chosen} "
                 f"(group {group.id}, {outcome.basis}: {outcome.detail})"
@@ -913,21 +934,95 @@ class Orchestrator:
                     "triggered": True,
                     "unlisted_by_model": True,
                 }
+                if outcome.basis == "forced":
+                    record["forced"] = True
+                    record["probability"] = None
+                    if bypassed:
+                        record["forced_past"] = bypassed
                 pending.append(record)
                 pending_groups[group.id] = pending
                 evaluations.append(record)
                 triggered.append({"id": outcome.chosen, "probability": record["probability"]})
             else:
+                if bypassed:
+                    listed["forced_past"] = bypassed
                 triggered.append(
                     {"id": outcome.chosen, "probability": listed.get("probability", 0.0)}
                 )
 
-    def _event_override_for_turn(self, turn: int):
-        """Return the EventOverrides scoped to this turn, if any."""
+    @staticmethod
+    def _group_live(group, turn: int, force_ids: set) -> bool:
+        """A group resolves in its due turns, or in any turn a member is forced."""
+        return group.is_due(turn) or any(m in force_ids for m in group.members)
+
+    def _forced_bypasses(self, event_obj, turn: int) -> list[str]:
+        """Name the checks a forced event would otherwise have failed this turn."""
+        bypassed: list[str] = []
+        if event_obj.eligible:
+            from .validator import eval_boolean_expression
+
+            try:
+                if not eval_boolean_expression(
+                    event_obj.eligible, build_expression_env(self.scenario, turn)
+                ):
+                    bypassed.append(f"eligibility gate: {event_obj.eligible}")
+            except (NameError, ValueError, TypeError, SyntaxError):
+                pass
+        if event_obj.occurred and not event_obj.can_repeat:
+            bypassed.append("already occurred and cannot repeat")
+        return bypassed
+
+    def _fire_unlisted_forced(
+        self,
+        turn: int,
+        force_ids: set,
+        grouped_members: dict,
+        triggered: list,
+        evaluations: list,
+    ) -> None:
+        """Fire forced events the events step did not list (or listed unusably).
+
+        The override puts the event in the triggered list whatever the model
+        judged; whether the narrative honours it stays with the Game Master.
+        Group members are left to ``_resolve_event_groups``, where a forced
+        member wins its family.
+        """
+        fired = {
+            e.get("id") for e in evaluations if isinstance(e, dict) and e.get("triggered")
+        }
+        for event_id in sorted(force_ids):
+            if event_id in fired or event_id in grouped_members:
+                continue
+            event_obj = next((e for e in self.scenario.events if e.id == event_id), None)
+            if event_obj is None:
+                print(f"  Warning: Forced event '{event_id}' is not in this scenario; ignored.")
+                continue
+            record: dict = {
+                "id": event_id,
+                "probability": None,
+                "triggered": True,
+                "forced": True,
+                "unlisted_by_model": True,
+            }
+            bypassed = self._forced_bypasses(event_obj, turn)
+            if bypassed:
+                record["forced_past"] = bypassed
+            evaluations.append(record)
+            triggered.append({"id": event_id, "probability": None})
+            print(f"  ✓ Event triggered (forced, not listed by the events step): {event_id}")
+            self._record_occurrence(turn, event_id, repeatable=event_obj.can_repeat)
+
+    def _event_override_for_turn(self, turn: int) -> tuple[set[str], set[str]]:
+        """Return (forced ids, suppressed ids) for this turn.
+
+        Suppression wins over forcing for the same id, keeping behaviour
+        unambiguous for legacy configs (the CLI rejects the combination).
+        """
         overrides = self.scenario.config.event_overrides
-        if overrides is not None and overrides.turn == turn:
-            return overrides
-        return None
+        if overrides is None:
+            return set(), set()
+        force_ids, suppress_ids = overrides.for_turn(turn)
+        return force_ids - suppress_ids, suppress_ids
 
     def _run_events_step(self, turn: int) -> list[dict]:
         """Phase 1 (events): Determine which events occur.
@@ -1188,9 +1283,7 @@ class Orchestrator:
                 )
             candidate_events, sample_skipped = self._aggregate_event_samples(samples)
 
-        override = self._event_override_for_turn(turn)
-        force_ids = set(override.force) if override else set()
-        suppress_ids = set(override.suppress) if override else set()
+        force_ids, suppress_ids = self._event_override_for_turn(turn)
 
         triggered: list[dict] = []
         evaluations: list[dict] = list(sample_skipped)
@@ -1231,7 +1324,13 @@ class Orchestrator:
                 evaluations.append(evaluation)
                 continue
 
-            if event_obj is not None:
+            if event_obj is not None and event_id in force_ids:
+                # A forced event fires whatever its gate and one-shot status;
+                # record what the override overrode, for analysis.
+                bypassed = self._forced_bypasses(event_obj, turn)
+                if bypassed:
+                    event_data["forced_past"] = bypassed
+            elif event_obj is not None:
                 # Deterministic eligibility gate: a candidate for an event whose
                 # declared `Eligible:` expression is false this turn is rejected
                 # regardless of the probability the model attached to it.
@@ -1335,7 +1434,7 @@ class Orchestrator:
             # dice. Their probabilities become the family's relative weights
             # and one roll decides the whole group, after this loop.
             group = grouped_members.get(event_id)
-            if group is not None and not group.is_due(turn):
+            if group is not None and not self._group_live(group, turn, force_ids):
                 # A member never rolls its own dice. Outside the group's due
                 # turns the family is not resolving at all, so a candidate the
                 # model listed anyway is dropped rather than falling through to
@@ -1406,8 +1505,17 @@ class Orchestrator:
 
             evaluations.append(evaluation)
 
+        self._fire_unlisted_forced(turn, force_ids, grouped_members, triggered, evaluations)
+
         self._resolve_event_groups(
-            turn, groups, pending_groups, group_weights, force_ids, triggered, evaluations
+            turn,
+            groups,
+            pending_groups,
+            group_weights,
+            force_ids,
+            triggered,
+            evaluations,
+            suppress_ids=suppress_ids,
         )
 
         return triggered, evaluations

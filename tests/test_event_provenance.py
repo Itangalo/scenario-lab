@@ -154,8 +154,8 @@ def test_force_event_triggers_regardless_of_probability(test_scenario, tmp_path)
     """A forced event triggers even when probability is 0."""
     payload = json.dumps([{"id": "ai_incident_sweden", "probability": 0.0}])
     test_scenario.config.random_seed = 5
-    test_scenario.config.event_overrides = EventOverrides(
-        turn=1, force=["ai_incident_sweden"]
+    test_scenario.config.event_overrides = EventOverrides.single_turn(
+        1, force=["ai_incident_sweden"]
     )
     om = _recording_output_manager(test_scenario, tmp_path)
     orchestrator = Orchestrator(test_scenario, _events_client(payload), output_manager=om)
@@ -175,8 +175,8 @@ def test_suppress_event_never_triggers(test_scenario, tmp_path):
     """A suppressed event never triggers even when probability is 1."""
     payload = json.dumps([{"id": "ai_breakthrough", "probability": 1.0}])
     test_scenario.config.random_seed = 5
-    test_scenario.config.event_overrides = EventOverrides(
-        turn=1, suppress=["ai_breakthrough"]
+    test_scenario.config.event_overrides = EventOverrides.single_turn(
+        1, suppress=["ai_breakthrough"]
     )
     om = _recording_output_manager(test_scenario, tmp_path)
     orchestrator = Orchestrator(test_scenario, _events_client(payload), output_manager=om)
@@ -196,8 +196,8 @@ def test_overrides_only_apply_to_their_turn(test_scenario, tmp_path):
     """Overrides scoped to turn N do not affect other turns."""
     payload = json.dumps([{"id": "ai_breakthrough", "probability": 0.0}])
     test_scenario.config.random_seed = 5
-    test_scenario.config.event_overrides = EventOverrides(
-        turn=1, force=["ai_breakthrough"]
+    test_scenario.config.event_overrides = EventOverrides.single_turn(
+        1, force=["ai_breakthrough"]
     )
     om = _recording_output_manager(test_scenario, tmp_path)
     orchestrator = Orchestrator(test_scenario, _events_client(payload), output_manager=om)

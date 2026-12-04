@@ -120,11 +120,14 @@ python -m scenario_lab.cli run scenarios/sweden-ai-2030 --override output_langua
 python -m scenario_lab.cli run scenarios/sweden-ai-2030 --skip-model-checks
 python -m scenario_lab.cli run scenarios/sweden-ai-2030 --seed 42
 python -m scenario_lab.cli run scenarios/sweden-ai-2030 --log-llm-io
+python -m scenario_lab.cli run scenarios/sweden-ai-2030 --force-event taiwan_blockade@3 --suppress-event ai_breakthrough@2
 ```
 
 By default, `run` performs model hygiene checks before execution and warns if the configured models look stale or risky.
 
 Each run records a `random_seed` in `config.json`. The seed makes the event *dice* deterministic (same seed, same rolls across `run`, `resume`, and `branch`), while the LLM outputs themselves remain nondeterministic. Pass `--seed INT` to fix the seed, or let Scenario Lab generate a random 64-bit seed. Use `--log-llm-io` to capture every LLM prompt/response under each turn's `llm-io/` directory.
+
+To make a specific event happen in a specific turn, use `--force-event EVENT_ID@TURN` (repeatable; `--suppress-event EVENT_ID@TURN` keeps one from happening). A forced event fires in that turn whatever its condition, eligibility gate, probability and one-shot status, and wins its event group if it belongs to one; every other event is judged and rolled as usual. The event's description reaches the actors and the Game Master like any triggered event, but how the narrative treats it stays the Game Master's judgment. The turn is required (a bare id is an error for `run`), emergent events cannot be forced, and ids and turns are checked before any model call. The overrides are recorded in `config.json`, honoured by `resume`, and marked `"forced": true` / `"suppressed": true` in `1-event-evaluations.json`. `batch-run` accepts the same flags and passes them to every job.
 
 ### Output subfolders, negotiations and market anchors
 
@@ -208,7 +211,7 @@ python -m scenario_lab.cli branch scenarios/sweden-ai-2030/runs/run-YYYYMMDD-HHM
 
 `--from-phase events|actors` moves the branch point inside `--from-turn`: the child keeps that turn's artifacts up to and including the phase and reruns the rest. `--from-turn 4 --from-phase events` means "same events in turn 4, different actors and world"; `--from-phase actors` means "same events and actor actions (and negotiations), different world update". Without `--from-phase` the branch point is the end of the turn. `--force-event` and `--suppress-event` cannot be combined with `--from-phase`, since they shape the events phase that the branch keeps.
 
-A branch keeps its parent's `random_seed` by default (so shared turns reproduce identically); pass `--seed INT` to override it. For controlled event counterfactuals, use repeatable `--force-event EVENT_ID` and `--suppress-event EVENT_ID`. These apply to the first turn executed in the branch: forced events trigger regardless of probability, suppressed events never trigger. The overrides are recorded in the new run's `config.json` and marked in `1-event-evaluations.json`.
+A branch keeps its parent's `random_seed` by default (so shared turns reproduce identically); pass `--seed INT` to override it. For controlled event counterfactuals, use repeatable `--force-event` and `--suppress-event`. A bare `EVENT_ID` applies to the first turn executed in the branch; `EVENT_ID@TURN` names any later turn the branch runs. Forcing and suppression work as for `run` (see above). The overrides are recorded in the new run's `config.json` (a branch does not inherit its parent's) and marked in `1-event-evaluations.json`.
 
 ### Sample an actor's choice under identical conditions
 

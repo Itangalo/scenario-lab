@@ -1052,12 +1052,8 @@ class OutputManager:
         }
 
         overrides = self.scenario.config.event_overrides
-        if overrides is not None:
-            config["event_overrides"] = {
-                "turn": overrides.turn,
-                "force": list(overrides.force),
-                "suppress": list(overrides.suppress),
-            }
+        if overrides is not None and not overrides.is_empty():
+            config["event_overrides"] = overrides.to_dict()
 
         # Record the starting-state draw so a run can be traced back to the world
         # it started from. Without this, a batch over sampled initial conditions

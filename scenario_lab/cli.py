@@ -256,6 +256,68 @@ def resolve_initial_state_files(directory: Path, job_count: int) -> list[Path]:
     return state_files[:job_count]
 
 
+FORCE_EVENT_HELP = (
+    "Force EVENT_ID to fire in turn TURN, whatever its condition, eligibility "
+    "gate, probability or one-shot status (format EVENT_ID@TURN, repeatable)"
+)
+SUPPRESS_EVENT_HELP = (
+    "Keep EVENT_ID from firing in turn TURN (format EVENT_ID@TURN, repeatable)"
+)
+
+
+def add_event_override_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add --force-event / --suppress-event (EVENT_ID@TURN) to a run-style parser."""
+    parser.add_argument(
+        "--force-event", action="append", default=None, metavar="EVENT_ID@TURN",
+        help=FORCE_EVENT_HELP,
+    )
+    parser.add_argument(
+        "--suppress-event", action="append", default=None, metavar="EVENT_ID@TURN",
+        help=SUPPRESS_EVENT_HELP,
+    )
+
+
+def print_override_errors(message: str) -> None:
+    """Print a (possibly multi-line) event-override validation error."""
+    print("❌ Error: invalid --force-event/--suppress-event:")
+    for line in message.splitlines():
+        print(f"  - {line}")
+
+
+def resolve_run_event_overrides(args: argparse.Namespace, scenario):
+    """Parse and validate run/batch-run event overrides against a loaded scenario.
+
+    Turns must be named (EVENT_ID@TURN) and lie in 1..the run's turn count.
+    Raises ValueError; returns None when no overrides were given.
+    """
+    from .event_forcing import build_event_overrides
+
+    last_turn = getattr(args, "turns", None) or scenario.config.max_turns
+    return build_event_overrides(
+        getattr(args, "force_event", None),
+        getattr(args, "suppress_event", None),
+        scenario,
+        first_turn=1,
+        last_turn=last_turn,
+    )
+
+
+def validate_batch_event_overrides(targets: list[Path], args: argparse.Namespace) -> bool:
+    """Check batch-run event overrides against every distinct target, up front."""
+    if not getattr(args, "force_event", None) and not getattr(args, "suppress_event", None):
+        return True
+    for target in dict.fromkeys(targets):
+        try:
+            scenario = load_scenario(target)
+            apply_config_overrides(scenario, args.override)
+            resolve_run_event_overrides(args, scenario)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"Target: {target}")
+            print_override_errors(str(e))
+            return False
+    return True
+
+
 def build_batch_run_command(
     target: Path,
     args: argparse.Namespace,
@@ -293,6 +355,12 @@ def build_batch_run_command(
 
     for override in args.override or []:
         command.extend(["--override", override])
+
+    for spec in getattr(args, "force_event", None) or []:
+        command.extend(["--force-event", spec])
+
+    for spec in getattr(args, "suppress_event", None) or []:
+        command.extend(["--suppress-event", spec])
 
     if initial_state is not None:
         command.extend(["--initial-state", str(initial_state)])
@@ -988,6 +1056,7 @@ def main():
         default=None,
         help="Named subfolder under runs/ for this run (e.g. a batch arm)",
     )
+    add_event_override_arguments(run_parser)
 
     # Batch run command
     batch_run_parser = subparsers.add_parser(
@@ -1062,6 +1131,7 @@ def main():
         default=None,
         help="Named subfolder under runs/ shared by every job in the batch",
     )
+    add_event_override_arguments(batch_run_parser)
 
     # Batch resume command
     batch_resume_parser = subparsers.add_parser(
@@ -1165,13 +1235,19 @@ def main():
         "--force-event",
         action="append",
         default=None,
-        help="Force an event to trigger on the first executed turn (repeatable)",
+        metavar="EVENT_ID[@TURN]",
+        help=(
+            FORCE_EVENT_HELP + "; a bare EVENT_ID means the first turn the branch executes"
+        ),
     )
     branch_parser.add_argument(
         "--suppress-event",
         action="append",
         default=None,
-        help="Suppress an event on the first executed turn (repeatable)",
+        metavar="EVENT_ID[@TURN]",
+        help=(
+            SUPPRESS_EVENT_HELP + "; a bare EVENT_ID means the first turn the branch executes"
+        ),
     )
     branch_parser.add_argument(
         "--log-llm-io",
@@ -1738,6 +1814,9 @@ def main():
 
         if not targets:
             print("No batch targets resolved.")
+            return 1
+
+        if not validate_batch_event_overrides(targets, args):
             return 1
 
         batch_id = datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -2682,6 +2761,20 @@ def main():
         if getattr(args, "log_llm_io", False):
             scenario.config.logging.llm_io = True
 
+        # Honour the forced/suppressed events the run was started with. Turns
+        # already executed are unaffected; an interrupted turn whose events
+        # phase finished keeps the events it recorded.
+        from .models import EventOverrides
+
+        recorded_overrides = EventOverrides.from_dict(
+            run_config.get("event_overrides") if isinstance(run_config, dict) else None
+        )
+        if recorded_overrides is not None:
+            from .event_forcing import describe_overrides
+
+            scenario.config.event_overrides = recorded_overrides
+            print(f"  Event overrides (recorded): {describe_overrides(recorded_overrides)}")
+
         # Apply overrides (reuse existing logic from run command)
         if args.override:
             for override in args.override:
@@ -3087,39 +3180,32 @@ def main():
             scenario.config.logging.llm_io = True
             new_config.setdefault("logging", {})["llm_io"] = True
 
-        # Event forcing/suppression for the first executed turn.
+        # Event forcing/suppression. A bare EVENT_ID means the first turn the
+        # branch executes (the original meaning); EVENT_ID@TURN names any
+        # turn the branch runs. The parent's recorded overrides are not
+        # inherited: its turns are already on disk, and the child's config
+        # should say only what the child was asked to do.
         first_turn = loaded_turn + 1
-        force_events = list(args.force_event or [])
-        suppress_events = list(args.suppress_event or [])
-        if force_events or suppress_events:
-            from .models import EventOverrides
+        new_config.pop("event_overrides", None)
+        if args.force_event or args.suppress_event:
+            from .event_forcing import build_event_overrides, describe_overrides
 
-            valid_ids = {event.id for event in scenario.events}
-            unknown = sorted(
-                {eid for eid in force_events + suppress_events if eid not in valid_ids}
-            )
-            if unknown:
-                print(
-                    "❌ Error: unknown event id(s) for --force-event/--suppress-event: "
-                    + ", ".join(unknown)
+            try:
+                branch_overrides = build_event_overrides(
+                    args.force_event,
+                    args.suppress_event,
+                    scenario,
+                    first_turn=first_turn,
+                    last_turn=max(args.turns or scenario.config.max_turns, first_turn),
+                    default_turn=first_turn,
                 )
-                print(f"  Known events: {', '.join(sorted(valid_ids))}")
+            except ValueError as e:
+                print_override_errors(str(e))
                 return 1
 
-            scenario.config.event_overrides = EventOverrides(
-                turn=first_turn,
-                force=force_events,
-                suppress=suppress_events,
-            )
-            new_config["event_overrides"] = {
-                "turn": first_turn,
-                "force": force_events,
-                "suppress": suppress_events,
-            }
-            print(
-                f"  Event overrides for turn {first_turn}: "
-                f"force={force_events or '[]'}, suppress={suppress_events or '[]'}"
-            )
+            scenario.config.event_overrides = branch_overrides
+            new_config["event_overrides"] = branch_overrides.to_dict()
+            print(f"  Event overrides: {describe_overrides(branch_overrides)}")
 
         new_config_path.write_text(
             json.dumps(new_config, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -3216,6 +3302,18 @@ def main():
     
     # Apply overrides
     apply_config_overrides(scenario, args.override)
+
+    # Forced/suppressed events: validated here, before any LLM call.
+    try:
+        event_overrides = resolve_run_event_overrides(args, scenario)
+    except ValueError as e:
+        print_override_errors(str(e))
+        return 1
+    if event_overrides is not None:
+        from .event_forcing import describe_overrides
+
+        scenario.config.event_overrides = event_overrides
+        print(f"  Event overrides: {describe_overrides(event_overrides)}")
 
     print(f"✓ Loaded: {scenario.config.name}")
     print(f"  Actors: {len(scenario.actors)}")

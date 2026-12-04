@@ -3,7 +3,7 @@
 from .event_groups import EventGroup  # noqa: F401  (typing)
 from .store import Store, StoreSchema  # noqa: F401  (typing)
 from dataclasses import dataclass, field
-from typing import Callable, Optional, Union, List
+from typing import Callable, Iterable, Optional, Union, List
 import json
 
 
@@ -559,18 +559,80 @@ class LoggingConfig:
     llm_io: bool = False
 
 
+@dataclass(frozen=True)
+class EventOverride:
+    """One forced or suppressed event, scoped to one turn."""
+
+    event_id: str
+    turn: int
+
+
 @dataclass
 class EventOverrides:
-    """Forced/suppressed events applied to a single executed turn.
+    """Events forced or suppressed in specific turns of a run.
 
-    Used by branch counterfactuals: forced events trigger regardless of the
-    rolled probability, suppressed events never trigger. Both apply only to the
-    `turn` they are scoped to (the first turn executed in the branched run).
+    Set at run time from ``--force-event EVENT_ID@TURN`` /
+    ``--suppress-event EVENT_ID@TURN`` (``run``, ``batch-run``, ``branch``),
+    never declared in YAML. A forced event fires in its turn whatever its
+    condition, eligibility gate, probability and one-shot status; a suppressed
+    event never fires in its turn. Suppression wins if both name the same event
+    and turn (the CLI rejects that combination up front).
     """
 
-    turn: int
-    force: list[str] = field(default_factory=list)
-    suppress: list[str] = field(default_factory=list)
+    force: list[EventOverride] = field(default_factory=list)
+    suppress: list[EventOverride] = field(default_factory=list)
+
+    @classmethod
+    def single_turn(
+        cls, turn: int, force: Iterable[str] = (), suppress: Iterable[str] = ()
+    ) -> "EventOverrides":
+        """Overrides that all apply to one turn (a branch's first turn)."""
+        return cls(
+            force=[EventOverride(event_id, turn) for event_id in force],
+            suppress=[EventOverride(event_id, turn) for event_id in suppress],
+        )
+
+    def is_empty(self) -> bool:
+        return not self.force and not self.suppress
+
+    def for_turn(self, turn: int) -> tuple[set[str], set[str]]:
+        """Return (forced ids, suppressed ids) for one turn."""
+        force = {o.event_id for o in self.force if o.turn == turn}
+        suppress = {o.event_id for o in self.suppress if o.turn == turn}
+        return force, suppress
+
+    def to_dict(self) -> dict:
+        """The ``config.json`` shape: ``{"force": [{"id", "turn"}], "suppress": [...]}``."""
+        return {
+            "force": [{"id": o.event_id, "turn": o.turn} for o in self.force],
+            "suppress": [{"id": o.event_id, "turn": o.turn} for o in self.suppress],
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> Optional["EventOverrides"]:
+        """Read a recorded ``event_overrides`` block, current or legacy shape.
+
+        Legacy branch runs recorded ``{"turn": N, "force": [ids], "suppress":
+        [ids]}``; current runs record per-entry turns. Anything unreadable
+        returns None rather than failing a resume.
+        """
+        if not isinstance(data, dict):
+            return None
+        legacy_turn = data.get("turn")
+
+        def entries(key: str) -> list[EventOverride]:
+            out: list[EventOverride] = []
+            for item in data.get(key) or []:
+                if isinstance(item, str) and isinstance(legacy_turn, int):
+                    out.append(EventOverride(item, legacy_turn))
+                elif isinstance(item, dict):
+                    event_id, turn = item.get("id"), item.get("turn")
+                    if isinstance(event_id, str) and isinstance(turn, int):
+                        out.append(EventOverride(event_id, turn))
+            return out
+
+        overrides = cls(force=entries("force"), suppress=entries("suppress"))
+        return None if overrides.is_empty() else overrides
 
 
 @dataclass
@@ -662,7 +724,7 @@ class ScenarioConfig:
     # Randomness: seed for the derived dice RNG (set at run time if None).
     random_seed: Optional[int] = None
 
-    # Event forcing for branch counterfactuals (set at run time, not in YAML).
+    # Event forcing/suppression per turn (set at run time from the CLI, not in YAML).
     event_overrides: Optional[EventOverrides] = None
 
     # Inheritance (set during loading, not in YAML)

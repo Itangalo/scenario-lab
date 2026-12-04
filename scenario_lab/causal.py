@@ -113,11 +113,13 @@ def _load_json_safe(path: Path) -> Any:
 
 def _override_mode_for_event(config: dict, event_id: str) -> Optional[str]:
     """Return "force"/"suppress" if the run's overrides target exactly this event."""
-    overrides = config.get("event_overrides")
-    if not isinstance(overrides, dict):
+    from .models import EventOverrides
+
+    overrides = EventOverrides.from_dict(config.get("event_overrides"))
+    if overrides is None:
         return None
-    force = overrides.get("force") or []
-    suppress = overrides.get("suppress") or []
+    force = [o.event_id for o in overrides.force]
+    suppress = [o.event_id for o in overrides.suppress]
     if force == [event_id] and not suppress:
         return "force"
     if suppress == [event_id] and not force:
