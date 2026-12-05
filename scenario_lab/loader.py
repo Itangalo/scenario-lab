@@ -1183,6 +1183,7 @@ def load_metrics(path: Path) -> Metrics:
     **Min:** 0
     **Max:** 100
     **Unit:** percent
+    **Name:** Readable name (optional; human-facing text only)
     **Start value:** 50
     **Reference points:** (optional)
     - 0: description
@@ -1260,6 +1261,7 @@ def create_metric(metric_id: str, data: dict) -> Metric:
         max_value=max_val,
         unit=unit,
         reference_points=ref_points,
+        name=data.get("name", ""),
     )
 
 
@@ -1352,6 +1354,7 @@ def create_event(data: dict) -> Event:
         ),
         market_retrieved=data.get("retrieved", ""),
         market_probability=data.get("market_probability", ""),
+        name=data.get("name", ""),
     )
 
 

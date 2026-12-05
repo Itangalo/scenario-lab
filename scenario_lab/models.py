@@ -26,6 +26,16 @@ class ModelRoute:
         return self.provider == other.provider and self.model == other.model
 
 
+def humanize_id(identifier: str) -> str:
+    """Turn a snake_case or kebab-case id into a readable label.
+
+    ``northlight_automation`` -> ``Northlight automation``.
+    """
+    words = identifier.replace("-", "_").split("_")
+    text = " ".join(word for word in words if word)
+    return text[:1].upper() + text[1:]
+
+
 @dataclass
 class Metric:
     """A single quantitative metric."""
@@ -37,6 +47,14 @@ class Metric:
     max_value: float
     unit: str
     reference_points: dict[float, str] = field(default_factory=dict)
+    # Optional plain-language name for human-facing text (live-game handouts).
+    # Never rendered into a prompt: prompts address metrics by id.
+    name: str = ""
+
+    @property
+    def display_name(self) -> str:
+        """Readable name: the declared ``**Name:**``, else derived from the id."""
+        return self.name or humanize_id(self.id)
 
     def validate(self) -> bool:
         """Ensure value is within bounds."""
@@ -132,6 +150,14 @@ class Event:
     market_url: str = ""
     market_retrieved: str = ""  # YYYY-MM-DD
     market_probability: str = ""  # community figure at retrieval, e.g. "34%"
+    # The `## Event Name` heading in events.md. Human-facing text only
+    # (live-game handouts); prompts address events by id.
+    name: str = ""
+
+    @property
+    def display_name(self) -> str:
+        """Readable title: the events.md heading, else derived from the id."""
+        return self.name or humanize_id(self.id)
 
 
 STATEMENT_TIERS = ("position", "commitment", "identity")

@@ -447,6 +447,7 @@ Canonical metric block format:
 ## metric_id
 **Description:** ...
 **ID:** metric_id
+**Name:** Readable name
 **Min:** 0
 **Max:** 100
 **Unit:** percent
@@ -460,6 +461,7 @@ Parsing behavior:
 
 - each `##` heading starts a new metric
 - heading text is used as metric ID
+- `Name` is optional and human-facing only: live-game handouts (briefing, menu sheets, outcome) show it instead of the id. It never reaches a prompt. Without it the handouts derive a name from the id (`northlight_automation` → "Northlight automation")
 - reference points are parsed from `- number: text`
 - accepted start-value labels:
   - `Start value`
@@ -485,6 +487,8 @@ Canonical event block format:
 **Can repeat:** Yes
 **Description:** ...
 ```
+
+The `## Event Name` heading is the event's human-facing title: live-game handouts list a triggered event by it, with the first sentence of its `Description`, instead of by id. Prompts address events by id only.
 
 `Eligible` is the sixth field the parser reads: a deterministic gate evaluated in Python against current metric values.
 

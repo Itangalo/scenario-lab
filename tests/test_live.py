@@ -25,7 +25,11 @@ from scenario_lab.live import (
     pick_all,
     read_menus,
     recorded_llm_actors,
+    format_metric_value,
+    reached_reference,
+    render_actor_handout,
     render_briefing,
+    render_outcome,
     resolve_pick,
     run_menu_turn,
     run_resolve_turn,
@@ -466,6 +470,85 @@ def test_briefing_has_no_presenter_notes():
     text = render_briefing(scenario, 1, "July-December 2026", [])
     assert "Facilitator notes" not in text
     assert text.startswith("# Workshop briefing")
+
+
+# --- human-facing sheets: readable names, not ids ---
+
+
+def _futures():
+    return load_scenario("scenarios/ai-futures-2027")
+
+
+def test_briefing_shows_metric_names_scale_and_reference_not_ids():
+    scenario = _futures()
+    text = render_briefing(scenario, 1, "January-June 2027", [])
+    assert "| Catastrophic risk | 40 / 100 | 40: Elevated:" in text
+    assert "| Northlight's share of AI-done research | 50% |" in text
+    assert "| Global catastrophe has happened | No |" in text
+    for metric_id in scenario.metrics.metrics:
+        assert f"| {metric_id} |" not in text
+
+
+def test_sheets_show_event_titles_with_one_sentence():
+    scenario = _futures()
+    events = [
+        {"id": "new_frontier_contender", "probability": 0.05},
+        {
+            "id": "emergent_grey_market_chip_flood",
+            "probability": 0.1,
+            "emergent": True,
+            "description": "Sovereign funds buy controlled chips. Enforcement weakens.",
+        },
+    ]
+    for text in (
+        render_briefing(scenario, 1, "January-June 2027", events),
+        render_outcome(scenario, 1, "January-June 2027", events, "Story.", False),
+    ):
+        assert (
+            "- **New Frontier Contender Outside the US and China**: A company "
+            "outside the United States and China" in text
+        )
+        assert "It is not one of the eight actors" not in text  # one sentence only
+        assert (
+            "- **Grey market chip flood (new development)**: "
+            "Sovereign funds buy controlled chips.\n" in text
+        )
+        assert "new_frontier_contender" not in text
+        assert "emergent_grey" not in text
+
+
+def test_menu_sheet_reference_uses_readable_names():
+    scenario = _futures()
+    lines = [
+        f"{m.display_name}: {format_metric_value(m)}"
+        for m in scenario.metrics.metrics.values()
+    ]
+    sheet = render_actor_handout(_menu(), "January-June 2027", lines)
+    assert "- US–China tension: 60 / 100" in sheet
+    assert "us_china_tension" not in sheet
+
+
+def test_metric_display_name_falls_back_to_id():
+    from scenario_lab.models import Metric
+
+    metric = Metric(
+        id="northlight_automation", description="", value=12, min_value=-50,
+        max_value=50, unit="index", reference_points={0: "Even", 25: "Ahead; far"},
+    )
+    assert metric.display_name == "Northlight automation"
+    assert format_metric_value(metric) == "12 (-50 to 50)"
+    assert reached_reference(metric) == "0: Even"
+    metric.value = -40
+    assert reached_reference(metric) == "0: Even"  # below every point: lowest
+    metric.value = 30
+    assert reached_reference(metric) == "25: Ahead; far"
+
+
+def test_loader_reads_metric_name_and_event_heading():
+    scenario = _futures()
+    assert scenario.metrics.metrics["us_china_tension"].name == "US–China tension"
+    event = next(e for e in scenario.events if e.id == "negative_ai_news")
+    assert event.display_name == "Negative AI News"
 
 
 # --- launcher: scanning and selection ---

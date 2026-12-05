@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 from .actor_sampling import is_run_dir, load_opening_state, load_triggered_events
-from .models import Scenario, TurnResult
+from .models import Metric, Scenario, TurnResult, humanize_id
 from .output import iter_run_dirs
 
 MENU_VERSION = 1
@@ -440,6 +440,102 @@ def generate_menu(
     )
 
 
+# --- human-facing sheet text ---
+# Handouts are read by the room, not by a model: metrics and events appear by
+# readable name, never by id. None of these helpers feeds a prompt.
+
+
+def format_metric_value(metric: Metric) -> str:
+    """A metric's value with its scale: ``62 / 100``, ``62%`` or ``Yes``/``No``."""
+    unit = metric.unit.strip().lower()
+    if unit == "flag" and (metric.min_value, metric.max_value) == (0, 1):
+        return "Yes" if metric.value >= 1 else "No"
+    if unit in ("percent", "%") and (metric.min_value, metric.max_value) == (0, 100):
+        return f"{metric.value:g}%"
+    if metric.min_value == 0:
+        return f"{metric.value:g} / {metric.max_value:g}"
+    return f"{metric.value:g} ({metric.min_value:g} to {metric.max_value:g})"
+
+
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+
+
+def _short_reference(text: str, limit: int = 110) -> str:
+    """A reference point's text, trimmed to fit a table cell.
+
+    Keeps the first sentence; when that is still long, cuts it at the first
+    semicolon (unless what precedes it is too short to stand alone).
+    """
+    text = _SENTENCE_END.split(" ".join(text.split()), maxsplit=1)[0]
+    if len(text) > limit:
+        head = text.split(";", 1)[0]
+        if len(head) >= 25:
+            text = head
+    return text.rstrip(".")
+
+
+def reached_reference(metric: Metric) -> str:
+    """The reference point the value has reached, as ``60: text``.
+
+    That is the highest point at or below the value (the lowest point when
+    the value sits below all of them). Returns "" without reference points.
+    """
+    if not metric.reference_points:
+        return ""
+    points = sorted(metric.reference_points)
+    reached = [ref for ref in points if ref <= metric.value]
+    point = reached[-1] if reached else points[0]
+    return f"{point:g}: {_short_reference(metric.reference_points[point])}"
+
+
+def render_metrics_table(scenario: Scenario) -> list[str]:
+    """Readable metrics table for the briefing and outcome sheets."""
+    lines = [
+        "| Measure | Level | Reference point reached |",
+        "| --- | --- | --- |",
+    ]
+    for metric in scenario.metrics.metrics.values():
+        lines.append(
+            f"| {metric.display_name} | {format_metric_value(metric)} "
+            f"| {reached_reference(metric) or '–'} |"
+        )
+    return lines
+
+
+def first_sentence(text: str) -> str:
+    """The first sentence of a description (the whole text if it has one)."""
+    text = " ".join(text.split())
+    return _SENTENCE_END.split(text, maxsplit=1)[0] if text else ""
+
+
+def event_display_line(scenario: Scenario, event: dict) -> str:
+    """One readable bullet for a triggered event: title plus one sentence.
+
+    Listed events take the ``## Event Name`` heading and the first sentence
+    of their description; emergent events take their proposed description.
+    """
+    event_id = str(event.get("id", ""))
+    listed = next((e for e in scenario.events if e.id == event_id), None)
+    if listed is not None:
+        title = listed.display_name
+        summary = first_sentence(listed.description)
+    else:
+        title = humanize_id(event_id.removeprefix("emergent_"))
+        summary = first_sentence(str(event.get("description") or ""))
+        if event.get("emergent"):
+            title = f"{title} (new development)"
+    return f"- **{title}**" + (f": {summary}" if summary else "")
+
+
+def render_events_list(
+    scenario: Scenario, triggered_events: list[dict], empty: str
+) -> list[str]:
+    """Readable bullet list of a turn's events, or ``empty`` when there are none."""
+    if not triggered_events:
+        return [empty]
+    return [event_display_line(scenario, event) for event in triggered_events]
+
+
 def render_briefing(
     scenario: Scenario,
     turn: int,
@@ -454,21 +550,12 @@ def render_briefing(
         "",
         "## World metrics",
         "",
-        "| Metric | Value | Range | Unit |",
-        "| --- | --- | --- | --- |",
     ]
-    for metric in scenario.metrics.metrics.values():
-        lines.append(
-            f"| {metric.id} | {metric.value:g} "
-            f"| {metric.min_value:g}–{metric.max_value:g} | {metric.unit or '–'} |"
-        )
+    lines += render_metrics_table(scenario)
     lines += ["", "## Events this turn", ""]
-    if triggered_events:
-        for event in triggered_events:
-            desc = event.get("description", "")
-            lines.append(f"- **{event.get('id')}**" + (f": {desc}" if desc else ""))
-    else:
-        lines.append("No special events occur this turn.")
+    lines += render_events_list(
+        scenario, triggered_events, "No special events occur this turn."
+    )
     lines += ["", "## Teams", ""]
     for actor_id, actor in scenario.actors.items():
         lines.append(f"- **{actor.name}** (`{actor_id}`)")
@@ -516,7 +603,8 @@ def write_handouts(
     )
     paths.append(briefing)
     metrics_lines = [
-        f"{m.id}: {m.value:g}" for m in scenario.metrics.metrics.values()
+        f"{m.display_name}: {format_metric_value(m)}"
+        for m in scenario.metrics.metrics.values()
     ]
     # Menus key the sheets: model-played actors have no menu and no team, so
     # they get no sheet (this also keeps stale sheets from surviving a mode
@@ -552,19 +640,12 @@ def render_outcome(
     lines += [
         "## World metrics after the turn",
         "",
-        "| Metric | Value | Range | Unit |",
-        "| --- | --- | --- | --- |",
     ]
-    for metric in scenario.metrics.metrics.values():
-        lines.append(
-            f"| {metric.id} | {metric.value:g} "
-            f"| {metric.min_value:g}–{metric.max_value:g} | {metric.unit or '–'} |"
-        )
+    lines += render_metrics_table(scenario)
     lines += ["", "## Events this turn", ""]
-    if triggered_events:
-        lines += [f"- **{event.get('id')}**" for event in triggered_events]
-    else:
-        lines.append("No special events occurred this turn.")
+    lines += render_events_list(
+        scenario, triggered_events, "No special events occurred this turn."
+    )
     if final:
         lines += ["", "**The game is over.**"]
     lines.append("")
