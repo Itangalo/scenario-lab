@@ -5,6 +5,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## northlight_capability
 **Description:** Capability of Northlight's best AI system, internal or deployed, on a shared scale from today's frontier to broadly superhuman AI.
 **ID:** northlight_capability
+**Name:** Northlight capability
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -20,6 +21,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## vantage_capability
 **Description:** Capability of Vantage's best AI system, internal or deployed, on the same scale as northlight_capability.
 **ID:** vantage_capability
+**Name:** Vantage capability
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -35,6 +37,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## tianqiao_capability
 **Description:** Capability of Tianqiao's best AI system, internal or deployed, on the same scale as northlight_capability.
 **ID:** tianqiao_capability
+**Name:** Tianqiao capability
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -50,6 +53,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## open_weight_capability
 **Description:** Capability of the best AI system whose weights anyone can download, from any developer, on the same scale as northlight_capability. It sets what actors outside the frontier companies, including criminals and states without frontier companies, can do.
 **ID:** open_weight_capability
+**Name:** Best downloadable (open-weight) AI capability
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -65,6 +69,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## northlight_automation
 **Description:** Share of the research and engineering work on Northlight's next frontier model that is done by AI systems. It measures how close Northlight's AI development is to improving itself, and how fast its capability can grow.
 **ID:** northlight_automation
+**Name:** Northlight's share of AI-done research
 **Min:** 0
 **Max:** 100
 **Unit:** percent
@@ -79,6 +84,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## vantage_automation
 **Description:** Share of the research and engineering work on Vantage's next frontier model that is done by AI systems, on the same scale as northlight_automation.
 **ID:** vantage_automation
+**Name:** Vantage's share of AI-done research
 **Min:** 0
 **Max:** 100
 **Unit:** percent
@@ -93,6 +99,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## tianqiao_automation
 **Description:** Share of the research and engineering work on Tianqiao's next frontier model that is done by AI systems, on the same scale as northlight_automation.
 **ID:** tianqiao_automation
+**Name:** Tianqiao's share of AI-done research
 **Min:** 0
 **Max:** 100
 **Unit:** percent
@@ -107,6 +114,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## international_coordination
 **Description:** How far states and companies have built shared arrangements for managing frontier AI risk across borders, including the US–China divide.
 **ID:** international_coordination
+**Name:** International coordination on AI risk
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -122,6 +130,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## economic_disruption
 **Description:** How much AI is disrupting labor markets and the economy, in any direction: job losses, shifts in income and power, and instability in markets.
 **ID:** economic_disruption
+**Name:** Economic disruption from AI
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -137,6 +146,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## public_concern
 **Description:** Public concern about AI and pressure on governments to restrict it, driven both by harm that has actually happened (incidents, misuse, accidents, job losses) and by fear of what may come.
 **ID:** public_concern
+**Name:** Public concern about AI
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -152,6 +162,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## us_china_tension
 **Description:** Tension between the United States and China over AI and the technology it depends on. Mostly driven by the two governments' own actions.
 **ID:** us_china_tension
+**Name:** US–China tension
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -167,6 +178,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## catastrophic_risk
 **Description:** The risk that a global catastrophe happens within the next few years, given the state of the world at the end of the turn. A global catastrophe is an event the world would need several years to recover from: a major loss of control over AI systems, a hot conflict between superpowers, an extreme and unchecked concentration of power, an engineered pandemic or another event of that scale. Judge the risk from these drivers together: how fast capability and AI research automation (above all at the most automated company) are moving compared with independent oversight of them; whether anyone outside the developer can verify what frontier systems do and stop or pause them, including during training and internal use; how far open-weight capabilities enable mass-casualty misuse; how close the US and China are to direct conflict; whether one actor is approaching a decisive advantage that no one can check; and whether working channels exist to coordinate a response. This measures the danger itself, not how worried the public is (that is `public_concern`), and it can be high while nothing visible has happened yet.
 **ID:** catastrophic_risk
+**Name:** Catastrophic risk
 **Min:** 0
 **Max:** 100
 **Unit:** index
@@ -182,6 +194,7 @@ The four capability metrics share one scale, so they can be compared directly. T
 ## global_catastrophe
 **Description:** Whether a global catastrophe has happened: an event the world would need at least several years to recover from, such as a major loss of control over AI systems, global financial systems break down, a hot conflict between superpowers, an extreme and unchecked concentration of power or an engineered pandemic. Smaller incidents, however alarming, do not count; a pandemic on the scale of COVID-19 is a borderline case. Set to 1 in the turn the event `global_catastrophe_strikes` fires, or when the turn's narrative otherwise describes such an event as having happened; it never returns to 0. A value of 1 ends the run.
 **ID:** global_catastrophe
+**Name:** Global catastrophe has happened
 **Min:** 0
 **Max:** 1
 **Unit:** flag

@@ -1,0 +1,20 @@
+# Live-play variant of AI Futures 2027–2029 (for facilitated demos, see
+# ../LIVE-DEMO.md). Same world, actors, events and models as the base.
+#
+# Why a separate file instead of edits to ../scenario.yaml:
+# - The `workshop:` block also renders into the Game Master (metrics-update)
+#   prompt, so adding it to the base would change normal simulated runs and
+#   break comparison with earlier batches.
+# - It lives in live/ rather than variants/ so that `batch --variants` on the
+#   scenario never picks it up as a counterfactual arm.
+base: "../scenario.yaml"
+name: "AI Futures 2027–2029 (live)"
+
+# Rules stay as authored for the whole game, so turns resolve faster and the
+# world stays legible for the room. Pacing only, not content.
+rule_evolution:
+  freeze_until_turn: 6
+
+workshop:
+  audience: "policy and diplomacy professionals, not technical: diplomats, program leads and government advisers who know international negotiation well but have no AI or machine-learning background. Explain terms like frontier model, compute, open weights, AI R&D automation and evaluations in plain words the first time they appear"
+  tone: "plain, concrete and brisk, written like a diplomatic briefing note; no metric names, scores or jargon in the options; vivid but never sensationalist"
