@@ -1,4 +1,4 @@
-"""Tests for the facilitator web UI (scenario_lab/facilitator.py).
+"""Tests for the live-game web UI server (scenario_lab/facilitator.py).
 
 Uses the same MockLLMClient pattern as test_live.py so no network is needed.
 """
@@ -234,9 +234,6 @@ def test_http_api_smoke(tmp_path, scenario_dir, prepared_game):
     try:
         status, body = _get(server, "/")
         assert status == 200 and "Take a seat at the table" in body
-
-        status, body = _get(server, "/facilitator")
-        assert status == 200 and "Workshop Facilitator" in body
 
         status, body = _get(server, "/api/scenarios")
         assert status == 200 and "Live Toy Example" in body
@@ -523,3 +520,16 @@ def test_list_runs_marks_finished_games(scenario_dir, prepared_game):
         resolve_turn(prepared_game, turn, PICKS)
     done = list_runs(str(scenario_dir))[0]
     assert done["finished"] is True and done["ended_early"] is False
+
+
+def test_event_texts_follow_the_games_language(scenario_dir, monkeypatch):
+    from scenario_lab.facilitator import write_event_texts
+
+    run = prepare_turn(str(scenario_dir), turn=1, max_options=3, overrides=["output_language=German"])["run_dir"]
+    _with_events(run, 1, [{"id": "science_windfall", "probability": 0.3}])
+    mock = _live_mock()
+    mock.responses["write the in-world item players read"] = EVENT_TEXTS
+    monkeypatch.setattr(fac, "LLM_CLIENT", mock)
+    write_event_texts(run, 1)
+    prompt = next(user for _, user in mock.calls if "write the in-world item players read" in user)
+    assert "Write in German." in prompt

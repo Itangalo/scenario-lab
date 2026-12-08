@@ -1,34 +1,41 @@
 # Live Workshop Games
 
-Run a Scenario Lab scenario as a facilitated workshop game: human teams play the actors, choosing from a short menu of LLM-generated options each turn. One computer (the facilitator's), printed handouts, no laptops for the teams.
+Run a Scenario Lab scenario as a live game: human players or teams play some of the actors, choosing from a short menu of LLM-generated options each turn, and the model plays the rest. One computer is enough: play on screen, or print handouts for teams around a room.
 
-## Player view in the browser (no terminal)
+## In the browser (no terminal)
 
 ```bash
 scenario-lab-facilitate   # or: python3 -m scenario_lab.facilitator; then open http://127.0.0.1:8000/
 ```
 
-The start page is the player view, built for playing on screen, solo or with a few teams around one screen:
+The page covers the whole game, solo or with several teams:
 
 1. Choose a scenario and a version: the scenario itself if its `scenario.yaml` has a `workshop:` block, and every variant under `live/` that has one. Earlier games of the scenario are listed to continue.
-2. Tick the actors that human players take. Every unticked actor is played by the model; at least one must be human.
+2. Tick the actors that human players take. Every unticked actor is played by the model; at least one must be human. "Game settings" sets the most options per team (six by default), how options are written (fast, one call per team, or faithful: free drafts first, then distilled) and the language of everything the game writes. The settings are recorded with the game and kept for every turn. Warnings about outdated model settings show here too.
 3. Each turn has a Briefing tab and one tab per human actor with its options as cards, plus a free-text move. A dot on each tab shows who has chosen; "Resolve the half year" unlocks when everyone has.
 
    On an actor's tab a click chooses an option and "+ Combine" adds further options to it; the text box adds a note to the chosen options, or stands as a move of its own when none is chosen. A combined move is sent to the Game Master as free text with every chosen option's full text. A typed move that names options by number ("3 and 6, combined", "option 2 plus a public statement") gets the named options' texts attached on the server, since the Game Master never sees the menu. Menus offer up to the configured number of options (six by default); the model may offer fewer when there are fewer distinct moves.
-   The briefing opens with a recap of the last turn (your moves, the biggest shifts, a link to the full outcome), then the turn's events as cards, then the situation. Each event card shows an in-world news item on the front, written by one extra model call per turn from the current narrative (saved as `turn-NN/live/event-texts.json`, display only, never fed back into a prompt). Clicking turns the card to the event as defined in events.md, without the Game Master's instructions. Games started before this feature get their news items written when the turn is first opened.
+   The briefing opens with a recap of the last turn (your moves, the biggest shifts, a link to the full outcome), then what has happened, then the turn's events as cards. Each event card shows an in-world news item on the front, written by one extra model call per turn from the current narrative (saved as `turn-NN/live/event-texts.json`, display only, never fed back into a prompt). Clicking turns the card to the event as defined in events.md, without the Game Master's instructions. Games started before this feature get their news items written when the turn is first opened.
 4. While the model resolves the turn (one to two minutes) a progress overlay shows what is happening now (which actor is deciding, which Game Master step is running) and a row of steps, from the engine's own progress lines. When it is done the view moves straight to the next turn's briefing; after the final turn it shows the final outcome.
 5. A Situation panel shows every metric with its change since the last turn. The turn track in the top bar opens earlier outcomes (your moves, what happened, the biggest shifts, the events). After the final turn a "Course of the game" tab charts every metric.
 6. "Reveal the other actors' moves" on the start page adds a collapsed "behind the scenes" section with every model-played actor's actions to the recap and outcomes. Off by default, so players know what their real-world counterparts would know. The choice is stored in the browser per game.
 
 Turn wording follows the scenario's `time_scale` ("half year" for 6 months, "year", "quarter" and so on).
 
-Picks are kept in the browser until the turn is resolved, so a reload loses nothing; the URL holds the game, so a reload or a second window reopens it. Tabs on one screen mean every team sees every team's options – for a workshop where that matters, use the facilitator view and printed sheets.
+Picks are kept in the browser until the turn is resolved, so a reload loses nothing; the URL holds the game, so a reload or a second window reopens it. Finished games are listed dimmed, to review but not to play further.
 
-## Facilitator web UI (no terminal)
+### Printing for a room
 
-At `/facilitator` on the same server (linked in the player view's footer):
+Tabs on one screen mean every team sees every team's options. When that matters, print: each tab has print buttons, and the browser's print dialog can also save a PDF.
 
-The page covers the whole loop: pick a scenario, start a new game or open an existing one, prepare menus, tick the teams' picks (radio buttons or free text), resolve with a confirm step, and print the briefing plus one sheet per team. Long model calls run in the background with a visible log. It writes exactly the same `turn-NN/live/` artifacts as the CLI below, so you can mix the two freely on one game – the UI and the terminal stay interoperable. The server binds localhost only and needs no new dependencies.
+- Briefing tab: "Print briefing" (what has happened, the events as news with their event cards, the world in numbers, the teams) and "Print all handouts" (the briefing plus one sheet per human team, each on its own page).
+- A team's tab: "Print options" (that team's options, the rules for combining moves, and lines to write the team's move) and "Print all handouts".
+- Outcome tab: "Print outcome" (the players' moves, what happened, the world in numbers with changes, the events; with the other actors' moves when revealed).
+- Course of the game: "Print course" (every measure, turn by turn).
+
+Sheets print in black on white whatever the screen looks like. Collect the teams' moves from the sheets and enter them on the teams' tabs before resolving.
+
+The server binds localhost only, needs no new dependencies and writes exactly the same `turn-NN/live/` files as the CLI below, so one game can mix the two.
 
 ## The loop
 

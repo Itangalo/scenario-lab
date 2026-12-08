@@ -2,9 +2,9 @@
 
 Choose a scenario and variant, tick the actors that human players take, then
 play turn by turn: briefing, one tab per human actor with its options, the
-model plays the rest, and the outcome follows. Same JSON API and artifacts as
-the facilitator view (/facilitator), so games move freely between the two and
-the CLI. Self-contained: no build step and no external assets, so it works
+model plays the rest, and the outcome follows. Briefings, team sheets and
+outcomes print as handouts for a room. Games are ordinary live runs, so they
+move freely between the browser and the CLI. Self-contained: no build step and no external assets, so it works
 offline on the facilitator's laptop.
 """
 
@@ -165,7 +165,34 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 .tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
 .tab .dot.ready { background: var(--signal); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-top: 0; padding: 28px 32px 32px; min-height: 420px; }
-.panel-head { margin-bottom: 18px; }
+.panel-head { margin-bottom: 18px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.print-tools { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.print-tools .btn-ghost { padding: 8px 11px; font-size: 11px; }
+#print-area { display: none; }
+@media print {
+  @page { margin: 16mm 16mm 18mm; }
+  html, body { background: #fff !important; color: #111 !important; }
+  body > *:not(#print-area) { display: none !important; }
+  #print-area { display: block !important; font: 11pt/1.5 Georgia, "Iowan Old Style", serif; color: #111; }
+  .sheet { page-break-after: always; break-after: page; }
+  .sheet:last-child { page-break-after: auto; break-after: auto; }
+  .sheet .kicker { font: 600 8pt/1.2 Menlo, monospace; letter-spacing: .14em; text-transform: uppercase; color: #555; }
+  .sheet h1 { font: 600 19pt/1.2 Georgia, serif; margin: 4pt 0 10pt; }
+  .sheet h2 { font: 600 8.5pt/1.2 Menlo, monospace; letter-spacing: .12em; text-transform: uppercase; color: #444; margin: 16pt 0 6pt; border-bottom: .5pt solid #999; padding-bottom: 3pt; }
+  .sheet h3 { font: 600 11.5pt/1.3 Georgia, serif; margin: 10pt 0 3pt; }
+  .sheet p { margin: 0 0 7pt; }
+  .sheet .muted { color: #555; font-size: 9.5pt; }
+  .sheet .item { break-inside: avoid; margin-bottom: 8pt; }
+  .sheet .opt { display: grid; grid-template-columns: 22pt 1fr; gap: 6pt; break-inside: avoid; margin-bottom: 9pt; }
+  .sheet .opt .n { font: 700 11pt/1.3 Menlo, monospace; border: .8pt solid #333; text-align: center; height: 18pt; line-height: 18pt; }
+  .sheet table { border-collapse: collapse; width: 100%; font: 9.5pt/1.35 -apple-system, "Segoe UI", sans-serif; }
+  .sheet td, .sheet th { border-bottom: .4pt solid #bbb; padding: 3pt 4pt; text-align: left; }
+  .sheet th { font-weight: 600; }
+  .sheet td.num { text-align: right; font-family: Menlo, monospace; white-space: nowrap; }
+  .sheet .lines { margin-top: 6pt; }
+  .sheet .lines div { border-bottom: .5pt solid #888; height: 22pt; }
+  .sheet .foot { margin-top: 14pt; font: 8pt/1.3 Menlo, monospace; color: #777; }
+}
 .panel-head h2 { font: 600 27px/1.2 var(--serif); margin: 8px 0 0; }
 .prose { font: 16.5px/1.7 var(--serif); color: #e4e8ee; max-width: 72ch; }
 .prose h3 {
@@ -291,6 +318,19 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 .recap .moves { margin-top: 10px; }
 .linkish { background: none; border: 0; padding: 0; color: var(--accent); font: 600 12px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
 .linkish:hover { text-decoration: underline; }
+details.settings { margin-top: 22px; max-width: 900px; border: 1px solid var(--line); background: var(--panel); }
+details.settings > summary { cursor: pointer; list-style: none; padding: 12px 16px; font: 600 12px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+details.settings > summary::-webkit-details-marker { display: none; }
+details.settings > summary::before { content: "▸ "; color: var(--accent); }
+details.settings[open] > summary::before { content: "▾ "; }
+.settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; padding: 4px 16px 16px; }
+.settings-grid label { display: flex; flex-direction: column; gap: 6px; }
+.settings-grid input, .settings-grid select {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line-strong); padding: 9px 10px; font: 14px var(--sans);
+}
+.settings-grid input:focus, .settings-grid select:focus { outline: none; border-color: var(--accent); }
+.settings-grid .hint { font-size: 12.5px; }
+.warn { border: 1px solid rgba(227,168,60,.45); background: var(--accent-dim); color: #f0d6a6; padding: 10px 14px; margin: 14px 0 0; font-size: 13.5px; max-width: 900px; }
 .toggle { display: flex; align-items: flex-start; gap: 12px; margin-top: 22px; cursor: pointer; max-width: 720px; }
 .toggle input { position: absolute; opacity: 0; }
 .toggle .box { flex: none; width: 36px; height: 20px; border: 1px solid var(--line-strong); background: var(--panel); position: relative; transition: background .15s; margin-top: 1px; }
@@ -354,6 +394,7 @@ footer a { color: var(--muted); }
       <div class="step-head"><span class="step-num">02</span><h2>Version</h2></div>
       <div class="variant-row" id="variant-list"></div>
       <div class="frame" id="frame"></div>
+      <div id="hygiene"></div>
       <div class="hidden" id="runs-wrap">
         <div class="label" style="margin-bottom:10px">Or open an earlier game</div>
         <div class="runs" id="run-list"></div>
@@ -367,6 +408,14 @@ footer a { color: var(--muted); }
         <button class="btn-primary" id="start-btn" disabled>Begin the game</button>
         <span class="hint" id="start-hint">Choose at least one actor.</span>
       </div>
+      <details class="settings">
+        <summary>Game settings</summary>
+        <div class="settings-grid">
+          <label><span class="label">Options per team</span><input type="number" id="set-maxopts" min="1" max="12" value="6"><span class="hint">At most this many; the model offers fewer when there are fewer distinct moves.</span></label>
+          <label><span class="label">How options are written</span><select id="set-strategy"><option value="direct">Fast: one call per team</option><option value="sample-distill">Faithful: drafts first, slower</option></select><span class="hint">Faithful drafts several free moves for the actor first and distills the options from them.</span></label>
+          <label><span class="label">Language</span><input type="text" id="set-lang" placeholder="Scenario default (e.g. Swedish, German)"><span class="hint">Options, briefings, news and outcomes are written in this language.</span></label>
+        </div>
+      </details>
       <label class="toggle"><input type="checkbox" id="reveal-toggle"><span class="box"></span><span><b>Reveal the other actors' moves</b><span class="hint">After each turn, show what the model-played actors did behind the scenes. Off keeps players to what their real-world counterparts would know.</span></span></label>
     </div>
   </section>
@@ -406,7 +455,8 @@ footer a { color: var(--muted); }
   </div>
 </div>
 
-<footer>Scenario Lab · simulated futures, not forecasts · <a href="/facilitator">facilitator view with printable sheets</a></footer>
+<footer>Scenario Lab · simulated futures, not forecasts</footer>
+<div id="print-area"></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -524,6 +574,11 @@ async function pickTarget(j) {
     `<div><span class="label">Actors</span><b>${S.info.actors.length}</b></div>`;
   $("step-actors").classList.remove("hidden");
   renderActors();
+  $("hygiene").innerHTML = "";
+  try {
+    const hyg = await api("/api/hygiene?scenario=" + encodeURIComponent(S.target));
+    if (hyg.warnings && hyg.warnings.length) $("hygiene").innerHTML = `<div class="warn"><b>Model settings:</b> ${hyg.warnings.map(esc).join("<br>")}</div>`;
+  } catch (e) { /* warnings are optional */ }
 }
 function renderActors() {
   const list = $("actor-list");
@@ -545,7 +600,13 @@ $("start-btn").onclick = async () => {
   clearError();
   try {
     const humans = S.info.actors.filter((a) => S.humans.has(a.id)).map((a) => a.name);
-    const { job } = await api("/api/prepare", { target: S.target, human_actors: [...S.humans] });
+    const lang = $("set-lang").value.trim();
+    const { job } = await api("/api/prepare", {
+      target: S.target, human_actors: [...S.humans],
+      max_options: Math.max(1, parseInt($("set-maxopts").value, 10) || 6),
+      strategy: $("set-strategy").value,
+      overrides: lang ? ["output_language=" + lang] : null,
+    });
     const res = await waitJob(job, "New game", "Setting the scene",
       "The model rolls the opening events, writes the options for each human player and the news for the first briefing. This takes about a minute.",
       prepareSteps(humans));
@@ -828,7 +889,7 @@ function renderBriefing() {
   const first = S.turn === 1;
   const humans = humanIds();
   const next = humans.map((id) => `<button class="btn-ghost" data-goto="${esc(id)}">${esc(S.payload.menus[id].actor_name)}: your options →</button>`).join("");
-  return `<div class="panel-head"><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>
+  return `<div class="panel-head"><div><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>${printTools("briefing")}</div>
     ${recapHtml()}
     <div class="section-label label">${first ? "The situation" : "What has happened"}</div><div class="prose">${md(sh.narrative)}</div>
     <div class="section-label label">Events this ${esc(unit())}${(S.payload.events || []).some((e) => e.headline) ? " · click a card to turn it" : ""}</div>${eventsHtml(S.payload.events)}
@@ -863,7 +924,7 @@ function renderActor(id) {
     return `<div class="option ${on ? "selected" : ""}" data-opt="${o.index}" role="button" tabindex="0"><span class="num">${o.index}</span><span><h4>${esc(o.title)}</h4><p>${esc(o.text)}</p></span><button class="combine" data-add="${o.index}" title="Combine this option with others">${on && x.opts.length > 1 ? "✓ Combined" : "+ Combine"}</button></div>`;
   }).join("");
   const cap = S.game.actor_actions ? ` For comparison, each model-played actor takes at most ${(["", "one action", "two actions", "three actions", "four actions", "five actions"][S.game.actor_actions] || S.game.actor_actions + " actions")} per ${esc(unit())}.` : "";
-  return `<div class="panel-head"><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>
+  return `<div class="panel-head"><div><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>${printTools("team", id)}</div>
     <p class="actor-intro">Choose an option, combine several with <b>+ Combine</b>, or write a move of your own below. The other actors decide at the same time.</p>
     <div class="options">${opts}</div>
     <div class="own-move ${x.text.trim() ? "selected" : ""}"><div class="label">Your own move, or a note to the chosen options</div>
@@ -879,7 +940,7 @@ function renderOutcome() {
     `<div class="card"><div class="metric-top"><span class="metric-name">${esc(d.name)}</span><span class="metric-val">${fmt(d.value, d)}</span>${deltaHtml(d.delta)}</div></div>`).join("") + "</div>"
     : '<p class="hint">No measure moved noticeably.</p>';
   const final = isFinal();
-  return `<div class="panel-head"><div class="label">${final ? "Final outcome" : "Outcome"} · ${esc(periodOf(S.turn))}</div><h2>${final ? "How it ended" : `What the ${esc(unit())} brought`}</h2></div>
+  return `<div class="panel-head"><div><div class="label">${final ? "Final outcome" : "Outcome"} · ${esc(periodOf(S.turn))}</div><h2>${final ? "How it ended" : `What the ${esc(unit())} brought`}</h2></div>${printTools("outcome")}</div>
     ${movesHtml()}
     <div class="section-label label">What happened</div><div class="prose">${md(sh.narrative)}</div>
     <div class="section-label label">Biggest shifts</div>${movedHtml}
@@ -917,7 +978,7 @@ function othersHtml(moves) {
 function renderCourse() {
   const cards = S.history.metrics.map((m) =>
     `<div class="card"><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(m.values[m.values.length - 1], m)}</span></div>${isFlag(m) ? "" : spark(m.values, m, 218, 56, true)}<div class="metric-ref">${esc(m.reference)}</div></div>`).join("");
-  return `<div class="panel-head"><div class="label">After ${S.game.completed_turns} turns</div><h2>The course of the game</h2></div>
+  return `<div class="panel-head"><div><div class="label">After ${S.game.completed_turns} turns</div><h2>The course of the game</h2></div>${printTools("course")}</div>
     <p class="actor-intro">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
     <div class="card-grid" style="margin-top:20px">${cards}</div>`;
 }
@@ -925,6 +986,7 @@ function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
   document.querySelectorAll(".flip:not(.static)").forEach((c) => c.onclick = () => c.classList.toggle("flipped"));
   document.querySelectorAll("[data-turn]").forEach((b) => b.onclick = () => showTurn(+b.dataset.turn));
+  document.querySelectorAll("[data-print]").forEach((b) => b.onclick = () => printSheets(b.dataset.print, b.dataset.actor));
   document.querySelectorAll(".option").forEach((b) => b.onclick = () => {
     const x = sel(S.tab), i = +b.dataset.opt;
     x.opts = x.opts.length === 1 && x.opts[0] === i ? [] : [i];
@@ -969,6 +1031,89 @@ async function resolveTurn() {
     sessionStorage.removeItem(pickKey());
     await refreshGame();
   } catch (e) { showError(e.message); }
+}
+
+/* ---------- Printing ---------- */
+function printTools(kind, actorId) {
+  const humans = humanIds();
+  const btn = (what, label, actor) => `<button class="btn-ghost" data-print="${what}"${actor ? ` data-actor="${esc(actor)}"` : ""}>⎙ ${label}</button>`;
+  if (kind === "briefing") return `<div class="print-tools">${btn("briefing", "Print briefing")}${humans.length ? btn("all", "Print all handouts") : ""}</div>`;
+  if (kind === "team") return `<div class="print-tools">${btn("team", "Print options", actorId)}${btn("all", "Print all handouts")}</div>`;
+  if (kind === "outcome") return `<div class="print-tools">${btn("outcome", isFinal() ? "Print final outcome" : "Print outcome")}</div>`;
+  if (kind === "course") return `<div class="print-tools">${btn("course", "Print course")}</div>`;
+  return "";
+}
+function sheetHead(kicker, title) {
+  return `<div class="kicker">${esc(S.game.scenario_name)} · ${esc(kicker)}</div><h1>${esc(title)}</h1>`;
+}
+function sheetFoot() {
+  return `<div class="foot">Scenario Lab · ${esc(S.game.name || "")} · simulated futures, not forecasts</div>`;
+}
+function measuresTable(n, withDelta) {
+  const rows = metricsAt(n).map((m) =>
+    `<tr><td>${esc(m.name)}</td><td class="num">${fmt(m.value, m)}${isFlag(m) ? "" : ` / ${fmt(m.max, m)}`}</td>${withDelta ? `<td class="num">${!isFlag(m) && Math.abs(m.delta) >= 0.5 ? (m.delta > 0 ? "+" : "−") + Math.abs(m.delta).toFixed(0) : ""}</td>` : ""}</tr>`).join("");
+  return `<table><thead><tr><th>Measure</th><th class="num">Level</th>${withDelta ? '<th class="num">Change</th>' : ""}</tr></thead><tbody>${rows}</tbody></table>`;
+}
+function eventsPrint(events) {
+  if (!events || !events.length) return '<p class="muted">No special events.</p>';
+  return events.map((e) => {
+    const news = e.headline || e.text;
+    return `<div class="item"><h3>${esc(news ? e.headline || e.title : e.title)}</h3>${news ? `<p>${esc(e.text)}</p>` : ""}<p class="muted">${e.emergent ? "New development" : "Event card"}: ${esc(e.title)}${e.card ? " – " + esc(e.card) : ""}</p></div>`;
+  }).join("");
+}
+function briefingSheet() {
+  const sh = parseSheet(S.payload.briefing_md);
+  const first = S.turn === 1;
+  const humans = humanIds().map((id) => S.payload.menus[id].actor_name);
+  return `<div class="sheet">${sheetHead(`Briefing · turn ${S.turn} of ${S.game.max_turns} · ${periodOf(S.turn)}`, first ? "The world as the game begins" : "Where things stand")}
+    <h2>${first ? "The situation" : "What has happened"}</h2>${md(sh.narrative)}
+    <h2>Events this ${esc(unit())}</h2>${eventsPrint(S.payload.events)}
+    <h2>${S.turn === 1 ? "The world in numbers" : `The world in numbers, after turn ${S.turn - 1}`}</h2>${measuresTable(S.turn - 1, S.turn > 1)}
+    ${humans.length ? `<h2>Teams</h2><p>Played by people: ${esc(humans.join(", "))}. Every other actor is played by the model.</p>` : ""}
+    ${sheetFoot()}</div>`;
+}
+function teamSheet(id) {
+  const m = S.payload.menus[id];
+  const cap = S.game.actor_actions ? ` Each model-played actor takes at most ${(["", "one action", "two actions", "three actions", "four actions", "five actions"][S.game.actor_actions] || S.game.actor_actions + " actions")} per ${esc(unit())}.` : "";
+  return `<div class="sheet">${sheetHead(`Team sheet · turn ${S.turn} of ${S.game.max_turns} · ${periodOf(S.turn)}`, m.actor_name)}
+    <p>Choose one option, combine several, or write a move of your own. The Game Master judges how likely each move is to succeed in the world as it stands: the more you try at once, and the more ambitious it is, the more likely it is to stall or only partly work.${cap}</p>
+    <h2>Your options</h2>
+    ${m.options.map((o) => `<div class="opt"><div class="n">${o.index}</div><div><h3 style="margin-top:0">${esc(o.title)}</h3><p>${esc(o.text)}</p></div></div>`).join("")}
+    <h2>Our move</h2><p class="muted">Option number(s), and anything you add or change:</p>
+    <div class="lines"><div></div><div></div><div></div><div></div></div>
+    ${sheetFoot()}</div>`;
+}
+function outcomeSheet() {
+  const sh = parseSheet(S.payload.outcome_md);
+  const moves = S.payload.moves || {};
+  const human = Object.keys(moves).filter((id) => moves[id].human);
+  const others = Object.keys(moves).filter((id) => !moves[id].human);
+  const final = isFinal();
+  return `<div class="sheet">${sheetHead(`${final ? "Final outcome" : "Outcome"} · turn ${S.turn} of ${S.game.max_turns} · ${periodOf(S.turn)}`, final ? "How it ended" : `What the ${unit()} brought`)}
+    ${human.length ? `<h2>The players' moves</h2>${human.map((id) => moves[id].actions.map((a) => `<div class="item"><h3>${esc(actorName(id))}: ${esc(moveTitle(a))}</h3>${a.text ? `<p>${esc(a.text)}</p>` : ""}</div>`).join("")).join("")}` : ""}
+    <h2>What happened</h2>${md(sh.narrative)}
+    <h2>The world in numbers, after turn ${S.turn}</h2>${measuresTable(S.turn, true)}
+    <h2>Events this ${esc(unit())}</h2>${eventsPrint(S.payload.events)}
+    ${others.length && revealed() ? `<h2>Behind the scenes</h2>${others.map((id) => `<div class="item"><h3>${esc(actorName(id))}</h3>${moves[id].actions.map((a) => `<p><b>${esc(a.title)}</b>${a.text ? ". " + esc(a.text) : ""}</p>`).join("")}</div>`).join("")}` : ""}
+    ${sheetFoot()}</div>`;
+}
+function courseSheet() {
+  const n = S.game.completed_turns || 0;
+  const head = `<tr><th>Measure</th>${Array.from({ length: n + 1 }, (_, i) => `<th class="num">${i === 0 ? "Start" : "T" + i}</th>`).join("")}</tr>`;
+  const rows = S.history.metrics.map((m) => `<tr><td>${esc(m.name)}</td>${m.values.map((v) => `<td class="num">${fmt(v, m)}</td>`).join("")}</tr>`).join("");
+  return `<div class="sheet">${sheetHead(`After ${n} turns`, "The course of the game")}
+    <p class="muted">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
+    <table><thead>${head}</thead><tbody>${rows}</tbody></table>${sheetFoot()}</div>`;
+}
+function printSheets(what, actorId) {
+  let html = "";
+  if (what === "briefing") html = briefingSheet();
+  else if (what === "team") html = teamSheet(actorId);
+  else if (what === "all") html = briefingSheet() + humanIds().map(teamSheet).join("");
+  else if (what === "outcome") html = outcomeSheet();
+  else if (what === "course") html = courseSheet();
+  $("print-area").innerHTML = html;
+  window.print();
 }
 
 /* ---------- Metrics ---------- */

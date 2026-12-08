@@ -154,6 +154,14 @@ def generate_event_texts(
     if not triggered:
         return {}
     scenario, _ = open_live_state(run_dir, turn)
+    # Settings chosen for the game (such as the language) are recorded with
+    # the turn's menus rather than in the run's config; apply them here too.
+    from .cli import apply_config_overrides
+    from .live import recorded_overrides
+
+    overrides = recorded_overrides(run_dir, turn)
+    if overrides:
+        apply_config_overrides(scenario, overrides)
     events = describe_events(scenario, triggered)
     workshop = getattr(scenario.config, "workshop", None)
     audience = ""

@@ -1,13 +1,15 @@
-"""Facilitator web UI for live workshop games (stdlib only, no new dependencies).
+"""Web UI for live games (stdlib only, no new dependencies).
 
-Runs a small localhost server so a workshop leader never has to touch the
-terminal: pick a scenario, prepare the turn's menus, collect the teams' picks
-in the browser, resolve, and print the handouts – all from one page.
+Runs a small localhost server so nobody has to touch the terminal. The page
+it serves (``player_page.PLAYER_HTML``) covers the whole game: pick a
+scenario and the actors humans play, read the briefing, choose or combine
+options, resolve, read the outcome, and print briefings, team sheets and
+outcomes for a room.
 
 Thin layer only: every game action delegates to ``live.py`` (``run_menu_turn``,
-``run_resolve_turn``, ``read_menus`` …), so a GUI-driven game produces exactly
-the same artifacts as the CLI flow and the two stay interoperable on the same
-run directories. No prompt, rule, or persistence logic lives here.
+``run_resolve_turn``, ``read_menus`` …), so a game played in the browser
+produces exactly the same artifacts as the CLI flow and the two stay
+interoperable on the same run directories. No rule logic lives here.
 
 Usage:
     python -m scenario_lab.facilitator [--port 8000] [--scenarios scenarios]
@@ -791,8 +793,8 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self, page: Optional[str] = None) -> None:
-        body = (page if page is not None else INDEX_HTML).encode("utf-8")
+    def _send_html(self, page: str) -> None:
+        body = page.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -821,8 +823,6 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                 from .player_page import PLAYER_HTML
 
                 self._send_html(PLAYER_HTML)
-            elif parsed.path == "/facilitator":
-                self._send_html()
             elif parsed.path == "/api/play/scenarios":
                 root = self.server.scenarios_dir  # type: ignore[attr-defined]
                 self._send_json({"scenarios": list_play_scenarios(root)})
@@ -973,7 +973,7 @@ def create_server(
 def main(argv: Optional[list[str]] = None) -> int:
     """Entry point: `python -m scenario_lab.facilitator`."""
     parser = argparse.ArgumentParser(
-        description="Facilitator web UI for live workshop games (localhost only)."
+        description="Web UI for live Scenario Lab games (localhost only)."
     )
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--host", type=str, default="127.0.0.1")
@@ -982,370 +982,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     server = create_server(args.port, args.host, args.scenarios)
     url = f"http://{args.host}:{server.server_port}/"
     print(f"Scenario Lab live games: {url}")
-    print(f"Facilitator view with printable sheets: {url}facilitator")
     print("Open it in a browser – leave this running for the whole game.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
     return 0
-
-
-# ---------------------------------------------------------------------------
-# Frontend: single self-contained page (no build step, no external assets).
-# Setup wizard -> turn view (briefing + per-team picks) -> print stylesheets.
-# ---------------------------------------------------------------------------
-
-INDEX_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scenario Lab – Workshop Facilitator</title>
-<style>
-:root { color-scheme: light; }
-body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f4f2; color: #222; }
-header { background: #1d2a3a; color: #fff; padding: 12px 20px; }
-header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-header p { margin: 2px 0 0; font-size: 13px; opacity: .8; }
-main { max-width: 960px; margin: 0 auto; padding: 20px; }
-.card { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-.card h2 { margin-top: 0; font-size: 17px; }
-button { background: #1d2a3a; color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
-button:disabled { opacity: .45; cursor: default; }
-button.secondary { background: #e3e6ea; color: #222; }
-select, input[type=text], input[type=number], textarea { font-size: 14px; padding: 7px 9px; border: 1px solid #c9cdd3; border-radius: 6px; width: 100%; box-sizing: border-box; }
-label { font-size: 13px; font-weight: 600; display: block; margin: 10px 0 4px; }
-.row { display: flex; gap: 12px; flex-wrap: wrap; }
-.row > div { flex: 1; min-width: 150px; }
-.option { border: 1px solid #dfe3e8; border-radius: 6px; padding: 8px 10px; margin: 6px 0; cursor: pointer; }
-.option:hover { border-color: #1d2a3a; }
-.option.selected { border-color: #1d2a3a; background: #eef3f8; }
-.option .t { font-weight: 600; font-size: 14px; }
-.option .d { font-size: 13px; color: #444; margin-top: 3px; white-space: pre-wrap; }
-.joblog { background: #101820; color: #c8e6c9; border-radius: 6px; padding: 10px 12px; font-family: monospace; font-size: 12.5px; white-space: pre-wrap; }
-.err { background: #fdecea; color: #8d1a1a; border-radius: 6px; padding: 10px 12px; font-size: 14px; }
-.warn { background: #fff7e0; color: #6b5300; border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }
-.briefing { font-size: 14.5px; line-height: 1.55; }
-.briefing table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
-.briefing th, .briefing td { border: 1px solid #cfd4da; padding: 5px 8px; text-align: left; }
-.hidden { display: none !important; }
-.team-head { display: flex; justify-content: space-between; align-items: baseline; }
-.team-head span { font-size: 12.5px; color: #666; }
-#print-area { display: none; }
-@media print {
-  header, main, .no-print { display: none !important; }
-  #print-area { display: block !important; }
-  .sheet { page-break-after: always; }
-  .sheet h1 { font-size: 20px; }
-  .sheet h2 { font-size: 16px; margin-bottom: 4px; }
-  .sheet p, .sheet li { font-size: 13px; }
-}
-</style>
-</head>
-<body>
-<header><h1>Scenario Lab – Workshop Facilitator</h1><p>No terminal needed: prepare menus, collect picks, resolve, print.</p></header>
-<main>
-<section id="screen-setup" class="card">
-  <h2>1. Game</h2>
-  <label for="sel-scenario">Scenario</label>
-  <select id="sel-scenario"></select>
-  <div id="hygiene"></div>
-  <label for="sel-run">Game</label>
-  <select id="sel-run"></select>
-  <div class="row">
-    <div><label for="inp-maxopts">Options per team (max)</label><input id="inp-maxopts" type="number" value="6" min="1"></div>
-    <div><label for="sel-strategy">Menu strategy</label><select id="sel-strategy"><option value="direct">direct (fast)</option><option value="sample-distill">sample-distill (faithful, slower)</option></select></div>
-    <div><label for="inp-lang">Handout language (blank = scenario default)</label><input id="inp-lang" type="text" placeholder="e.g. German, Swedish"></div>
-  </div>
-  <p style="margin-top:14px"><button id="btn-new">Start new game</button>
-  <button id="btn-open" class="secondary">Open selected game</button></p>
-  <div id="setup-msg"></div>
-</section>
-<section id="screen-turn" class="card hidden">
-  <h2 id="turn-title">Turn</h2>
-  <div id="turn-nav" class="no-print" style="margin-bottom:10px"></div>
-  <div id="outcome" class="briefing"></div>
-  <div id="briefing" class="briefing"></div>
-  <div id="menus"></div>
-  <div id="turn-msg"></div>
-  <p class="no-print"><button id="btn-resolve">Resolve this turn</button>
-  <button id="btn-print" class="secondary">Print handouts</button></p>
-  <div id="confirm-box" class="hidden">
-    <h3>Confirm picks</h3>
-    <div id="confirm-list"></div>
-    <p><button id="btn-confirm">Confirm and resolve</button>
-    <button id="btn-back" class="secondary">Back to editing</button></p>
-  </div>
-</section>
-<section id="screen-job" class="card hidden">
-  <h2 id="job-title">Working…</h2>
-  <div id="job-log" class="joblog"></div>
-</section>
-</main>
-<div id="print-area"></div>
-<script>
-"use strict";
-const $ = (id) => document.getElementById(id);
-const state = { runDir: null, game: null, turn: null, turnData: null, picks: {} };
-
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
-  return data;
-}
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-}
-/* Minimal markdown renderer: headings, tables, lists, bold, code. Enough for
-   briefings; menus render from structured JSON instead. */
-function md(src) {
-  const lines = String(src || "").split("\\n");
-  let out = "", inList = false, inTable = false;
-  const inline = (t) => esc(t)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>");
-  const closeList = () => { if (inList) { out += "</ul>"; inList = false; } };
-  const closeTable = () => { if (inTable) { out += "</tbody></table>"; inTable = false; } };
-  for (const line of lines) {
-    const cells = line.trim().split("|").map((c) => c.trim());
-    if (line.trim().startsWith("|") && line.trim().endsWith("|")) {
-      const body = cells.slice(1, -1);
-      if (body.every((c) => /^:?-{2,}:?$/.test(c))) continue; // separator row
-      if (!inTable) { closeList(); out += "<table><tbody>"; inTable = true; }
-      out += "<tr>" + body.map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>";
-      continue;
-    }
-    closeTable();
-    let m;
-    if ((m = line.match(/^(#{1,3})\\s+(.*)/))) {
-      closeList();
-      const lvl = m[1].length + 1;
-      out += "<h" + lvl + ">" + inline(m[2]) + "</h" + lvl + ">";
-    } else if (/^\\s*[-*]\\s+/.test(line)) {
-      if (!inList) { out += "<ul>"; inList = true; }
-      out += "<li>" + inline(line.replace(/^\\s*[-*]\\s+/, "")) + "</li>";
-    } else if (line.trim() === "") {
-      closeList();
-    } else {
-      closeList();
-      out += "<p>" + inline(line) + "</p>";
-    }
-  }
-  closeList(); closeTable();
-  return out;
-}
-
-async function loadScenarios() {
-  const data = await api("/api/scenarios");
-  const sel = $("sel-scenario");
-  sel.innerHTML = data.scenarios.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
-  if (!data.scenarios.length) {
-    $("setup-msg").innerHTML = '<div class="err">No live-ready scenarios found. A scenario becomes live-ready by declaring a <code>workshop:</code> block in scenario.yaml.</div>';
-    return;
-  }
-  await loadRuns();
-}
-async function loadRuns() {
-  const sid = $("sel-scenario").value;
-  const [runs, hyg] = await Promise.all([
-    api("/api/runs?scenario=" + encodeURIComponent(sid)),
-    api("/api/hygiene?scenario=" + encodeURIComponent(sid)),
-  ]);
-  $("hygiene").innerHTML = hyg.warnings.length
-    ? '<div class="warn" style="margin-top:8px">Model notes: ' + hyg.warnings.map(esc).join(" ") + "</div>"
-    : "";
-  const sel = $("sel-run");
-  sel.innerHTML = runs.runs.map((r) => {
-    const s = r.pending_turn != null ? ` – turn ${r.pending_turn} menus ready`
-      : (r.completed_turns != null ? ` – ${r.completed_turns} turn(s) complete` : "");
-    return `<option value="${esc(r.run_dir)}">${esc(r.name)}${esc(s)}</option>`;
-  }).join("") || '<option value="">(no games yet – start a new one)</option>';
-}
-async function pollJob(jobId, title, onDone) {
-  $("screen-setup").classList.add("hidden");
-  $("screen-turn").classList.add("hidden");
-  $("screen-job").classList.remove("hidden");
-  $("job-title").textContent = title;
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 1000));
-    const job = await api("/api/job?id=" + encodeURIComponent(jobId));
-    $("job-log").textContent = job.log.join("\\n");
-    if (job.status === "done") { onDone(job.result); return; }
-    if (job.status === "error") {
-      $("job-log").outerHTML = '<div class="err">' + esc(job.error) + '</div>';
-      const b = document.createElement("button");
-      b.textContent = "Back";
-      b.onclick = () => location.reload();
-      $("screen-job").appendChild(b);
-      return;
-    }
-  }
-}
-async function openGame(runDir, turn) {
-  const game = await api("/api/game?run=" + encodeURIComponent(runDir));
-  state.runDir = runDir; state.game = game;
-  let t = turn || game.pending_turn || (game.completed_turns != null ? game.completed_turns + 1 : 1);
-  // A finished game has no next turn: land on the last resolved one, whose
-  // outcome is how the game ended.
-  if (game.finished && !game.pending_turn && game.completed_turns) t = Math.min(t, game.completed_turns);
-  await showTurn(Math.min(t, game.max_turns));
-}
-async function showTurn(n) {
-  const data = await api("/api/turn?run=" + encodeURIComponent(state.runDir) + "&turn=" + n);
-  state.turn = n; state.turnData = data; state.picks = {};
-  $("screen-setup").classList.add("hidden");
-  $("screen-job").classList.add("hidden");
-  $("screen-turn").classList.remove("hidden");
-  $("turn-msg").innerHTML = "";
-  $("confirm-box").classList.add("hidden");
-  const ending = data.resolved && state.game.finished && n === state.game.completed_turns;
-  $("turn-title").textContent = ending
-    ? `Game over – turn ${n} of ${state.game.max_turns} – ${state.game.name}`
-    : `Turn ${n} of ${state.game.max_turns} – ${state.game.name}`;
-  const nav = state.game.turns.map((t) =>
-    `<button class="secondary" data-turn="${t.turn}" ${t.turn === n ? "disabled" : ""}>${t.turn}${t.resolved ? " ✓" : (t.has_menus ? " …" : "")}</button>`
-  ).join(" ");
-  $("turn-nav").innerHTML = nav || "";
-  $("turn-nav").querySelectorAll("button[data-turn]").forEach((b) =>
-    b.addEventListener("click", () => showTurn(Number(b.dataset.turn))));
-  $("outcome").innerHTML = data.resolved ? md(data.outcome_md) : "";
-  $("briefing").innerHTML = data.resolved
-    ? "<details><summary>Briefing at the start of this turn</summary>" + md(data.briefing_md) + "</details>"
-    : md(data.briefing_md);
-  $("btn-resolve").classList.toggle("hidden", data.resolved);
-  $("btn-print").textContent = data.resolved ? "Print outcome" : "Print handouts";
-  const box = $("menus");
-  if (data.resolved || !data.menus) {
-    box.innerHTML = data.resolved
-      ? "<p><em>This turn is resolved.</em></p>"
-      : '<div class="err">No menus for this turn yet. <button id="btn-prep" class="secondary">Prepare menus now</button></div>';
-    const prep = $("btn-prep");
-    if (prep) prep.onclick = prepareCurrent;
-    return;
-  }
-  box.innerHTML = "";
-  for (const aid of Object.keys(data.menus)) {
-    const m = data.menus[aid];
-    const div = document.createElement("div");
-    div.innerHTML = `<div class="team-head"><h3>${esc(m.actor_name)}</h3><span>choose exactly one</span></div>`;
-    m.options.forEach((o) => {
-      const d = document.createElement("div");
-      d.className = "option";
-      d.innerHTML = `<div class="t">${o.index}. ${esc(o.title)}</div><div class="d">${esc(o.text)}</div>`;
-      d.addEventListener("click", () => {
-        state.picks[aid] = String(o.index);
-        div.querySelectorAll(".option").forEach((x) => x.classList.remove("selected"));
-        d.classList.add("selected");
-        const free = div.querySelector("textarea");
-        if (free) free.value = "";
-      });
-      div.appendChild(d);
-    });
-    div.insertAdjacentHTML("beforeend",
-      `<label>Or your own wording (overrides the selected option)</label><textarea rows="2" data-free="${esc(aid)}" placeholder="Free-text move…"></textarea>`);
-    box.appendChild(div);
-  }
-  box.querySelectorAll("textarea[data-free]").forEach((t) =>
-    t.addEventListener("input", () => {
-      const aid = t.dataset.free;
-      if (t.value.trim()) {
-        state.picks[aid] = t.value;
-        t.closest("div").parentElement.querySelectorAll(".option").forEach((x) => x.classList.remove("selected"));
-      } else if (/^\\d+$/.test(state.picks[aid] || "")) {
-        // keep an earlier radio choice if the box is cleared
-      } else {
-        delete state.picks[aid];
-      }
-    }));
-}
-function prepareOverrides() {
-  const lang = $("inp-lang").value.trim();
-  return lang ? ["output_language=" + lang] : null;
-}
-async function prepareCurrent() {
-  const body = { target: state ? state.runDir : null, turn: state ? state.turn : 1,
-    max_options: Number($("inp-maxopts").value) || 6, strategy: $("sel-strategy").value,
-    overrides: prepareOverrides() };
-  const { job } = await api("/api/prepare", { method: "POST", body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Preparing menus – the teams can stretch their legs…", (res) => openGame(res.run_dir, res.turn));
-}
-function collectPicks() {
-  const picks = {};
-  for (const aid of Object.keys(state.turnData.menus)) {
-    const v = (state.picks[aid] || "").trim();
-    if (v) picks[aid] = v;
-  }
-  return picks;
-}
-$("btn-resolve").addEventListener("click", () => {
-  const picks = collectPicks();
-  const missing = Object.keys(state.turnData.menus).filter((a) => !picks[a]);
-  if (missing.length) {
-    $("turn-msg").innerHTML = '<div class="err">Missing picks for: ' + missing.map(esc).join(", ") + ".</div>";
-    return;
-  }
-  $("confirm-list").innerHTML = Object.keys(state.turnData.menus).map((a) => {
-    const m = state.turnData.menus[a];
-    const v = picks[a];
-    const label = /^\\d+$/.test(v)
-      ? `option ${v} (${esc((m.options.find((o) => String(o.index) === v) || {}).title || "")})`
-      : "free text: " + esc(v);
-    return `<p><strong>${esc(m.actor_name)}:</strong> ${label}</p>`;
-  }).join("");
-  $("confirm-box").classList.remove("hidden");
-  $("confirm-box").scrollIntoView();
-});
-$("btn-back").addEventListener("click", () => $("confirm-box").classList.add("hidden"));
-$("btn-confirm").addEventListener("click", async () => {
-  $("confirm-box").classList.add("hidden");
-  const { job } = await api("/api/resolve", { method: "POST",
-    body: JSON.stringify({ run: state.runDir, turn: state.turn, picks: collectPicks() }),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Resolving the turn (waiting for the model)…", (res) => {
-    const ev = res.events.length ? "Events: " + res.events.join(", ") : "No events.";
-    alert(`Turn ${res.turn} (${res.time_period}) resolved. ${ev}`);
-    openGame(res.run_dir, res.game.pending_turn || res.turn + 1);
-  });
-});
-$("btn-print").addEventListener("click", () => {
-  const d = state.turnData;
-  if (d.resolved) {
-    $("print-area").innerHTML = `<div class="sheet">${md(d.outcome_md)}</div>`;
-    window.print();
-    return;
-  }
-  let h = `<div class="sheet"><h1>Briefing – turn ${d.turn}</h1>${md(d.briefing_md)}</div>`;
-  if (d.menus) for (const aid of Object.keys(d.menus)) {
-    const m = d.menus[aid];
-    h += `<div class="sheet"><h1>${esc(m.actor_name)} – turn ${d.turn}</h1><p>Choose exactly ONE option.</p>` +
-      m.options.map((o) => `<h2>${o.index}. ${esc(o.title)}</h2><p>${esc(o.text).replace(/\\n/g, "<br>")}</p>`).join("") + "</div>";
-  }
-  $("print-area").innerHTML = h;
-  window.print();
-});
-$("btn-new").addEventListener("click", async () => {
-  const body = { target: $("sel-scenario").value, turn: 1,
-    max_options: Number($("inp-maxopts").value) || 6, strategy: $("sel-strategy").value,
-    overrides: prepareOverrides() };
-  const { job } = await api("/api/prepare", { method: "POST", body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Starting a new game (waiting for the model)…", (res) => openGame(res.run_dir, res.turn));
-});
-$("btn-open").addEventListener("click", async () => {
-  const run = $("sel-run").value;
-  if (!run) return;
-  await openGame(run);
-});
-$("sel-scenario").addEventListener("change", loadRuns);
-loadScenarios().catch((e) => {
-  $("setup-msg").innerHTML = '<div class="err">' + esc(e.message) + "</div>";
-});
-</script>
-</body>
-</html>"""
 
 
 if __name__ == "__main__":
