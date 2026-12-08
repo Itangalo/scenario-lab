@@ -475,6 +475,7 @@ def test_engine_prints_reach_the_job_log():
 
 def test_game_state_has_turn_unit(prepared_game):
     assert game_state(prepared_game)["turn_unit"] == "year"
+    assert game_state(prepared_game)["actor_actions"] is None
 
 
 def test_card_text_drops_game_master_instructions():

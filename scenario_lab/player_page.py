@@ -793,9 +793,11 @@ function renderActor(id) {
   const own = !isNum && pick ? pick : "";
   const chosen = isNum ? (m.options.find((o) => o.index === +pick) || {}).title : (own ? "your own move" : "");
   return `<div class="panel-head"><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>
-    <p class="actor-intro">Choose one option, or write a move of your own. The other actors decide at the same time.</p>
+    <p class="actor-intro">Choose one option, or write a move of your own below. The other actors decide at the same time.</p>
     <div class="options">${opts}</div>
-    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div><textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this ${esc(unit())}…">${esc(own)}</textarea></div>
+    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div>
+      <p class="hint" style="margin:8px 0 0;max-width:72ch">You can write a move of your own or combine options, for example option 2 together with part of option 4. The Game Master judges how likely each move is to succeed in the world as it stands: the more you try at once, and the more ambitious it is, the more likely it is to stall or only partly work.${S.game.actor_actions ? ` For comparison, each model-played actor takes at most ${(["", "one action", "two actions", "three actions", "four actions", "five actions"][S.game.actor_actions] || S.game.actor_actions + " actions")} per ${esc(unit())}.` : ""}</p>
+      <textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this ${esc(unit())}…">${esc(own)}</textarea></div>
     <div class="choice-line" id="choice-line">${chosen ? `Chosen: <b>${esc(chosen)}</b>` : "No choice yet."}</div>`;
 }
 function renderOutcome() {

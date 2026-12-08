@@ -112,6 +112,7 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "human_actors": _human_actors(run_path),
         "periods": _turn_periods(scenario, scenario.config.max_turns),
         "turn_unit": turn_unit(str(scenario.config.time_scale or "")),
+        "actor_actions": scenario.config.workshop.actor_actions,
     }
 
 
