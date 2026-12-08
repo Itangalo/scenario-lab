@@ -8,7 +8,7 @@ played in the player view at /. Same styling and constraints as that page:
 one self-contained string, no build step, no external assets.
 """
 
-from .player_page import BASE_CSS
+from .player_page import BASE_CSS, THEME_BUTTON, THEME_HEAD, THEME_JS
 
 ADMIN_HTML = r"""<!DOCTYPE html>
 <html lang="en">
@@ -16,6 +16,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Scenario Lab · Workshop desk</title>
+""" + THEME_HEAD + r"""
 <style>
 """ + BASE_CSS + r"""
 .desk { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 24px; align-items: start; }
@@ -49,7 +50,7 @@ ADMIN_HTML = r"""<!DOCTYPE html>
 .label-edit:hover { border-color: var(--line); }
 .label-edit:focus { outline: none; border-color: var(--accent); background: var(--bg); }
 pre.tail { font: 12px/1.5 var(--mono); color: var(--muted); background: var(--bg); border: 1px solid var(--line); padding: 8px 10px; margin: 8px 0 0; white-space: pre-wrap; max-height: 140px; overflow-y: auto; }
-.prose-small { font-size: 14px; color: #c9d0da; max-width: 80ch; }
+.prose-small { font-size: 14px; color: var(--body-2); max-width: 80ch; }
 .prose-small h3 { font: 600 12px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 18px 0 6px; }
 .prose-small p { margin: 0 0 10px; }
 </style>
@@ -65,6 +66,7 @@ pre.tail { font: 12px/1.5 var(--mono); color: var(--muted); background: var(--bg
     <a href="#batches" data-view="batches">Batches</a>
     <a href="#keys" data-view="keys">Model access</a>
   </nav>
+  """ + THEME_BUTTON + r"""
   <a class="btn-ghost btn-small" href="/" style="text-decoration:none">Player view →</a>
 </div>
 
@@ -408,6 +410,7 @@ async function startBatch() {
   } catch (e) { $("b-hint").textContent = ""; showError(e.message); }
 }
 
+""" + THEME_JS + r"""
 boot();
 </script>
 </body>

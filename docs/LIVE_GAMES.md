@@ -20,6 +20,8 @@ The page covers the whole game, solo or with several teams:
 5. A Situation panel shows every metric with its change since the last turn. The turn track in the top bar opens earlier outcomes (your moves, what happened, the biggest shifts, the events). After the final turn a "Course of the game" tab charts every metric.
 6. "Reveal the other actors' moves" on the start page adds a collapsed "behind the scenes" section with every model-played actor's actions to the recap and outcomes. Off by default, so players know what their real-world counterparts would know. The choice is stored in the browser per game.
 
+(ECHO 2026-12-08) Both pages have a light and a dark theme. They follow the computer's setting until someone uses the sun/moon button in the top bar, which switches theme and remembers the choice in that browser (shift-click goes back to following the computer). The light theme is meant for projectors in bright rooms, where dark pages wash out. Printed sheets are black on white in both. The colours live as variables in `BASE_CSS` (`_LIGHT_VARS` holds the light set); charts take theirs from the same variables.
+
 Turn wording follows the scenario's `time_scale` ("half year" for 6 months, "year", "quarter" and so on).
 
 Picks are kept in the browser until the turn is resolved, so a reload loses nothing; the URL holds the game, so a reload or a second window reopens it. Finished games are listed dimmed, to review but not to play further.

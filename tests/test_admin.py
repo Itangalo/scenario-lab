@@ -384,3 +384,15 @@ def test_http_admin_endpoints(tmp_path, scenario_dir, game):
     finally:
         server.shutdown()
         thread.join()
+
+
+def test_both_pages_have_the_theme_toggle_and_light_palette():
+    from scenario_lab.admin_page import ADMIN_HTML
+    from scenario_lab.player_page import PLAYER_HTML
+
+    for page in (PLAYER_HTML, ADMIN_HTML):
+        assert 'id="theme-btn"' in page
+        assert ':root[data-theme="light"]' in page
+        assert "prefers-color-scheme: light" in page
+        # The stored choice is applied in <head>, before the page draws.
+        assert page.index('localStorage.getItem("theme")') < page.index("<body>")
