@@ -18,3 +18,6 @@ rule_evolution:
 workshop:
   audience: "policy and diplomacy professionals, not technical: diplomats, program leads and government advisers who know international negotiation well but have no AI or machine-learning background. Explain terms like frontier model, compute, open weights, AI R&D automation and evaluations in plain words the first time they appear"
   tone: "plain, concrete and brisk, written like a diplomatic briefing note; no metric names, scores or jargon in the options; vivid but never sensationalist"
+  # Model-played actors take at most two actions per half year, close to the
+  # human players' one option; without it they write three to five each.
+  actor_actions: 2

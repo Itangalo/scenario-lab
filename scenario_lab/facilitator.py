@@ -194,7 +194,7 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
 
 _BOLD_HEADLINE = re.compile(r"^\*\*(.+?)\*\*:?\s*(.*)$", re.DOTALL)
 _LIST_MARK = re.compile(r"^(?:[-*]|\d+[.)])\s+")
-_ACTION_PREFIX = re.compile(r"^(?:action|move)\s*\d+\s*[:.\-–]\s*", re.IGNORECASE)
+_ACTION_PREFIX = re.compile(r"^(?:(?:action|move)\s*\d+\s*[:.\-–]\s*|\d+[.)]\s+)", re.IGNORECASE)
 _FIRST_SENTENCE = re.compile(r"^(.{20,160}?[.;:])\s+(.*)$", re.DOTALL)
 
 

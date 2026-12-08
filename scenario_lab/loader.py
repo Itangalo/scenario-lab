@@ -883,6 +883,11 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
                 "workshop": {
                     "audience": base_config.workshop.audience,
                     "tone": base_config.workshop.tone,
+                    **(
+                        {"actor_actions": base_config.workshop.actor_actions}
+                        if base_config.workshop.actor_actions is not None
+                        else {}
+                    ),
                 },
                 # A variant inherits its base's declared state wholesale. The
                 # schema is physics, and an arm that quietly held a different
@@ -1008,15 +1013,24 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
     workshop_data = data.get("workshop", {})
     if not isinstance(workshop_data, dict):
         raise ValueError(f"{path}: 'workshop' must be a mapping, got: {workshop_data!r}")
-    _workshop_unknown = set(workshop_data) - {"audience", "tone"}
+    _workshop_unknown = set(workshop_data) - {"audience", "tone", "actor_actions"}
     if _workshop_unknown:
         raise ValueError(
             f"{path}: workshop has unknown field(s) {sorted(_workshop_unknown)}; "
-            "known fields are 'audience' and 'tone'."
+            "known fields are 'audience', 'tone' and 'actor_actions'."
+        )
+    actor_actions = workshop_data.get("actor_actions")
+    if actor_actions is not None and (
+        isinstance(actor_actions, bool) or not isinstance(actor_actions, int) or actor_actions < 1
+    ):
+        raise ValueError(
+            f"{path}: workshop.actor_actions must be a whole number of at least 1, "
+            f"got: {actor_actions!r}"
         )
     workshop = WorkshopConfig(
         audience=workshop_data.get("audience"),
         tone=workshop_data.get("tone"),
+        actor_actions=actor_actions,
     )
 
     constitutional_data = data.get("constitutional_enforcement", {})

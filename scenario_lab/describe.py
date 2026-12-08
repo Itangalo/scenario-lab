@@ -232,6 +232,7 @@ def describe_scenario(
         "workshop": {
             "audience": config.workshop.audience,
             "tone": config.workshop.tone,
+            "actor_actions": config.workshop.actor_actions,
         },
         "custom_system_prompts": sorted(scenario.custom_system_prompts),
         "custom_user_prompts": sorted(scenario.custom_user_prompts),
@@ -270,6 +271,8 @@ def format_describe_report(overview: dict[str, Any]) -> str:
             lines.append(f"- Audience: {workshop['audience']}")
         if workshop.get("tone"):
             lines.append(f"- Tone: {workshop['tone']}")
+        if workshop.get("actor_actions"):
+            lines.append(f"- Actions per model-played actor and turn: at most {workshop['actor_actions']}")
         lines.append("")
 
     research_questions = overview.get("research_questions") or []

@@ -93,6 +93,10 @@ The first lines are what you sent (the context your replies are answering); any 
 Use the background information to determine (1) which actions you want to take during the turn and (2) whether your statements still match what you are doing — proposing changes where they no longer do.
 
 Actions should align with your statements and be realistic given time and other resources. Your actions will be evaluated by a Game Master, who determines how they affect the world. Bold actions can have greater impact, but also greater risk of failure.
+{% if actor_action_limit %}
+
+Take at most {{actor_action_limit}} action{{ "s" if actor_action_limit > 1 else "" }} this turn: the {{ "moves" if actor_action_limit > 1 else "move" }} that matter{{ "" if actor_action_limit > 1 else "s" }} most to you right now. Each action is one coherent step, not a bundle of separate measures. What you leave out this turn you can take up in a later one.
+{% endif %}
 
 {% if output_language %}
 Please write your response in {{output_language}}.
@@ -102,7 +106,7 @@ Respond with a Markdown text containing the following sections:
 
 * Optional heading level 2: Statement changes — omit it, or write `No statement changes.`, when nothing has changed
 * Heading level 2: Actions
-* One paragraph for each action, describing at an appropriate level each action you intend to carry out during the turn.
+* One paragraph for each action, describing at an appropriate level each action you intend to carry out during the turn{% if actor_action_limit %} (at most {{actor_action_limit}}){% endif %}.
 {% if has_store %}
 * Heading level 2: Store changes — **required every turn, even when nothing changes.** Under it, one JSON block holding your writes, or `No changes.` when there is nothing:
 

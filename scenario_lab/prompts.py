@@ -493,7 +493,11 @@ class PromptBuilder:
             # Who generated language is for (scenario.yaml `workshop:` block).
             # Empty unless declared, so templates without the block render
             # exactly as before.
-            "workshop_guidance": self.scenario.config.workshop.render_guidance(),            # Lets templates branch on the emergent-events policy (for example
+            "workshop_guidance": self.scenario.config.workshop.render_guidance(),
+            # Cap on actions per turn for model-played actors in live games
+            # (workshop.actor_actions); None keeps the open-ended instruction.
+            "actor_action_limit": self.scenario.config.workshop.actor_actions,
+            # Lets templates branch on the emergent-events policy (for example
             # to explain the tracked notepad section) without hardcoding any
             # of its wording.
             "emergent_events_enabled": self.scenario.config.emergent_events.enabled,

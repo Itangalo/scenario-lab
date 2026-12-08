@@ -253,3 +253,17 @@ def test_workshop_inherited_and_overridden(setup_scenarios):
     config = load_config(variant)
     assert config.workshop.tone == "solemn"
     assert config.workshop.audience is None
+
+
+def test_workshop_actor_actions_loads_and_validates(setup_scenarios):
+    variant = setup_scenarios / "variants" / "capped.yaml"
+    variant.write_text(
+        yaml.dump({"base": "../scenario.yaml", "workshop": {"tone": "plain", "actor_actions": 2}})
+    )
+    assert load_config(variant).workshop.actor_actions == 2
+    for bad in (0, "two", True):
+        variant.write_text(
+            yaml.dump({"base": "../scenario.yaml", "workshop": {"actor_actions": bad}})
+        )
+        with pytest.raises(ValueError, match="actor_actions"):
+            load_config(variant)

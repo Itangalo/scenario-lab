@@ -374,6 +374,8 @@ def test_parse_actions_handles_the_formats_actors_write():
     assert parse_actions(human) == [{"title": "Hold the line", "text": "The US waits for allies."}]
     bold = "## Actions\n\n1. **Action 1: Build compute:** Fund a new campus.\n\n**Talk to China** Open a channel.\n"
     assert [a["title"] for a in parse_actions(bold)] == ["Build compute", "Talk to China"]
+    numbered = "## Actions\n\n**1. Publish a framework.** Details.\n\n**2. Secure compute.** More.\n"
+    assert [a["title"] for a in parse_actions(numbered)] == ["Publish a framework.", "Secure compute."]
     assert parse_actions(bold)[0]["text"] == "Fund a new campus."
     plain = "## Actions\n\nThe EU enforces its rules on all models. It also funds testing labs.\n"
     assert parse_actions(plain) == [

@@ -559,6 +559,11 @@ class WorkshopConfig:
 
     audience: Optional[str] = None
     tone: Optional[str] = None
+    # Most actions a model-played actor takes per turn. Human players pick
+    # one option per turn in a live game; without a cap the model writes
+    # three to five actions per actor, so model-played actors outweigh the
+    # humans. Set it in a live variant only: it changes the actor prompt.
+    actor_actions: Optional[int] = None
 
     def render_guidance(self) -> str:
         """Combined instruction lines, or "" when nothing is declared."""
