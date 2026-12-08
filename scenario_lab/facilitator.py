@@ -549,10 +549,25 @@ def model_warnings(scenario_path: str) -> list[str]:
     llm_config = getattr(scenario.config, "llm", None)
     if llm_config is None:
         return []
+    warnings: list[str] = []
     try:
-        return [str(w) for w in collect_model_hygiene_warnings(llm_config)]
+        from .describe import _route_str
+        from .keys import missing_key_warning
+
+        routes = [
+            _route_str(getattr(llm_config, task))
+            for task in ("events", "actors", "rules", "metrics", "summary", "referee")
+            if getattr(llm_config, task, None) is not None
+        ]
+        missing = missing_key_warning(routes)
+        if missing:
+            warnings.append(missing)
     except Exception:
-        return []
+        pass
+    try:
+        return warnings + [str(w) for w in collect_model_hygiene_warnings(llm_config)]
+    except Exception:
+        return warnings
 
 
 # ---------------------------------------------------------------------------
@@ -1000,7 +1015,16 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
             return admin.debrief(self._path(arg("run"), "run"), batch=arg("batch") or None)
         if path == "/api/archive":
             return admin.archive_listing(self._path(arg("scenario"), "scenario"))
+        if path == "/api/keys":
+            from .keys import key_status, keys_file
+
+            return {"keys": key_status(), "local": self._local(), "file": str(keys_file())}
         raise LiveError("Not found.")
+
+    def _local(self) -> bool:
+        from .keys import is_local_host
+
+        return is_local_host(str(self.server.server_address[0]))  # type: ignore[index]
 
     def _admin_post(self, path: str, body: dict[str, Any]) -> Any:
         from . import admin
@@ -1037,6 +1061,22 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
             )
         if path == "/api/batch/stop":
             return admin.stop_batch(str(body.get("id") or ""))
+        if path in ("/api/keys", "/api/keys/remove", "/api/keys/test"):
+            from . import keys
+
+            # Keys are only handled when the server listens on this machine
+            # alone: on a shared network anyone could spend on them.
+            if not self._local():
+                raise LiveError(
+                    "API keys can only be managed when the server listens on this "
+                    "computer alone (the default --host 127.0.0.1)."
+                )
+            provider = str(body.get("provider") or "")
+            if path == "/api/keys":
+                return {"keys": keys.set_key(provider, str(body.get("key") or ""), bool(body.get("remember")))}
+            if path == "/api/keys/remove":
+                return {"keys": keys.remove_key(provider)}
+            return keys.check_key(provider)
         # Model calls: background jobs, one action per game at a time.
         if path == "/api/inject":
             run = self._path(body.get("run"), "run")
@@ -1078,8 +1118,9 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         raise LiveError("Not found.")
 
 
-ADMIN_GET = {"/api/estimate", "/api/game-events", "/api/debrief", "/api/archive"}
+ADMIN_GET = {"/api/estimate", "/api/game-events", "/api/debrief", "/api/archive", "/api/keys"}
 ADMIN_POST = {
+    "/api/keys", "/api/keys/remove", "/api/keys/test",
     "/api/run-meta", "/api/undo", "/api/branch", "/api/batch/start", "/api/batch/stop",
     "/api/inject", "/api/inject/remove", "/api/rewrite-options", "/api/dry-run",
 }
@@ -1145,6 +1186,9 @@ def create_server(
 ) -> HTTPServer:
     """Build (not yet serve) the facilitator server; tests use port 0."""
     _install_stdout_capture()
+    from .keys import load_saved_keys
+
+    load_saved_keys()
     server = HTTPServer((host, port), FacilitatorHandler)
     server.scenarios_dir = scenarios_root(scenarios_dir)  # type: ignore[attr-defined]
     return server
@@ -1159,6 +1203,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--scenarios", type=Path, default=None)
     args = parser.parse_args(argv)
+    try:  # same as the CLI: a .env in the working folder supplies keys
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
     server = create_server(args.port, args.host, args.scenarios)
     url = f"http://{args.host}:{server.server_port}/"
     print(f"Scenario Lab live games: {url}")

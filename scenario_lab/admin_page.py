@@ -63,6 +63,7 @@ pre.tail { font: 12px/1.5 var(--mono); color: var(--muted); background: var(--bg
     <a href="#scenarios" data-view="scenarios">Scenarios</a>
     <a href="#games" data-view="games">Games</a>
     <a href="#batches" data-view="batches">Batches</a>
+    <a href="#keys" data-view="keys">Model access</a>
   </nav>
   <a class="btn-ghost btn-small" href="/" style="text-decoration:none">Player view →</a>
 </div>
@@ -168,11 +169,55 @@ function renderList() {
 function go() {
   clearError();
   if (D.poll) { clearInterval(D.poll); D.poll = null; }
+  if (D.view === "keys") { history.replaceState(null, "", "#keys"); return showKeys(); }
   if (!D.scenario) return;
   history.replaceState(null, "", "#" + D.view + "/" + encodeURIComponent(D.scenario));
   if (D.view === "games") return showGames();
   if (D.view === "batches") return showBatches();
+  if (D.view === "keys") return showKeys();
   return showScenario();
+}
+
+/* ---------- Model access (API keys) ---------- */
+async function showKeys(note) {
+  let data;
+  try { data = await api("/api/keys"); } catch (e) { showError(e.message); return; }
+  const src = { environment: "From the environment", saved: "Remembered on this computer", session: "This session only" };
+  const rows = data.keys.map((k) => `<div class="card"><div class="top" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><b style="font-size:15.5px">${esc(k.name)}</b>
+      ${k.set ? `<span class="badge signal">Key set</span><code style="color:var(--muted);font-size:12px">${esc(k.masked)}</code>` : '<span class="badge">No key</span>'}${k.set ? `<span class="hint" style="font-size:12.5px">${esc(src[k.source] || "")}</span>` : ""}</div>
+      <p class="hint" style="margin:6px 0 0;font-size:12.5px">Used by scenarios whose models start with <code>${esc(k.prefix)}</code>. Environment variable: <code>${esc(k.env)}</code>.</p>
+      ${data.local ? `<div class="row" style="margin-top:4px"><label class="field"><span class="label">${k.set ? "Replace the key" : "Add a key"}</span><input type="password" autocomplete="off" spellcheck="false" id="key-${k.provider}" placeholder="Paste the key"></label></div>
+      <label class="toggle" style="margin-top:10px"><input type="checkbox" id="rem-${k.provider}" ${k.remembered ? "checked" : ""}><span class="box"></span><span><b>Remember on this computer</b><span class="hint">Saved to a file in your user folder that only you can read, and used again next time the server starts. Off: the key is forgotten when the server stops.</span></span></label>
+      <div class="actions-row" style="margin-top:12px"><button class="btn-ghost btn-small" data-save="${k.provider}">Save</button>${k.set ? `<button class="btn-ghost btn-small" data-test="${k.provider}">Test the key</button><button class="btn-ghost btn-small btn-danger" data-remove="${k.provider}">Remove</button>` : ""}<span class="hint" id="out-${k.provider}"></span></div>` : ""}</div>`).join("");
+  $("view").innerHTML = `<div class="panel-head" style="margin-bottom:6px"><div><div class="label">Model access</div><h2 style="font:600 28px/1.2 var(--serif);margin:8px 0 0">API keys</h2></div></div>
+    <p class="prose-small">Scenario Lab calls the models with your own API keys, so the games and batches you run are billed to your account. A key entered here is used from the next model call on, including batches started from this page. It is never written into games, logs or cost files, and this page only ever shows it masked.</p>
+    ${data.local ? "" : '<div class="banner">This server listens on the network, not only on this computer, so keys cannot be managed here. Restart it with the default <code>--host 127.0.0.1</code>.</div>'}
+    <p class="hint">Remembered keys are kept in <code>${esc(data.file)}</code>. A key set in the environment before the server started (a shell variable or a <code>.env</code> file) is used as it is; removing it here only clears it until the next start.</p>
+    <p class="hint">Spending: on OpenRouter you can set a credit limit on each key in your account settings – the simplest cap on what a workshop can cost. "Test the key" shows what the key has used and its limit.</p>
+    ${note ? `<div class="warn">${esc(note)}</div>` : ""}
+    <div style="display:grid;gap:10px;margin-top:14px">${rows}</div>`;
+  document.querySelectorAll("[data-save]").forEach((b) => b.onclick = async () => {
+    const pr = b.dataset.save, input = $("key-" + pr), out = $("out-" + pr);
+    const cur = data.keys.find((k) => k.provider === pr);
+    const key = input.value.trim(), remember = $("rem-" + pr).checked;
+    if (!key) { out.textContent = cur.set ? "Paste the key (again) to replace it or change whether it is remembered." : "Paste a key first."; return; }
+    try {
+      await api("/api/keys", { provider: pr, key, remember });
+      input.value = "";
+      showKeys(`${cur.name} key saved${remember ? " and remembered on this computer" : " for this session"}.`);
+    } catch (e) { out.textContent = e.message; }
+  });
+  document.querySelectorAll("[data-test]").forEach((b) => b.onclick = async () => {
+    const pr = b.dataset.test, out = $("out-" + pr);
+    out.textContent = "Testing…";
+    try { const r = await api("/api/keys/test", { provider: pr }); out.innerHTML = `<span class="${r.ok ? "ok-line" : "err-line"}">${esc(r.detail)}</span>`; }
+    catch (e) { out.textContent = e.message; }
+  });
+  document.querySelectorAll("[data-remove]").forEach((b) => b.onclick = async () => {
+    const pr = b.dataset.remove, cur = data.keys.find((k) => k.provider === pr);
+    if (!confirm(`Remove the ${cur.name} key? Games and batches using ${cur.name} models stop working until a key is added again.`)) return;
+    try { await api("/api/keys/remove", { provider: pr }); showKeys(`${cur.name} key removed.`); } catch (e) { $("out-" + pr).textContent = e.message; }
+  });
 }
 
 /* ---------- Scenario inspector ---------- */
