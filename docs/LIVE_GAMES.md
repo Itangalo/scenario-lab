@@ -37,6 +37,43 @@ Sheets print in black on white whatever the screen looks like. Collect the teams
 
 The server binds localhost only, needs no new dependencies and writes exactly the same `turn-NN/live/` files as the CLI below, so one game can mix the two.
 
+### How the web UI is built
+
+Server and page:
+
+- `scenario_lab/facilitator.py` – stdlib `HTTPServer` on localhost (`--host`, `--port`, `--scenarios`), entry point `scenario-lab-facilitate`. A thin layer over `live.py` (`run_menu_turn`, `run_resolve_turn`, `read_menus`): no rule or prompt logic. Model calls run as background jobs (`submit_job`, polled via `/api/job`); one lock per run and turn stops double submits. `LLM_CLIENT` is the test seam (tests set a `MockLLMClient`).
+- `scenario_lab/player_page.py` – the whole page as one string, `PLAYER_HTML` (HTML, CSS, vanilla JS; no build step, no external assets). Served at `/` and `/play`.
+- `scenario_lab/event_flavour.py` – in-world news per event: one call to the scenario's `summary` model per turn, saved as `turn-NN/live/event-texts.json`. `card_text()` strips Game Master instructions from event descriptions for the card backs.
+- `scenario_lab/opening_translation.py` – when a game has `output_language`, translates the opening narrative in `turn-01/live/briefing.md` once (marker `opening-translation.json`). Display only; the run's world state keeps the original.
+
+JSON API (all paths are absolute run or scenario paths; localhost only, no auth – do not expose it publicly without adding auth and restricting paths to the scenarios folder):
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /api/play/scenarios` | Playable scenarios and their targets (base if it has `workshop:`, plus `live/*.yaml` with `workshop:`) |
+| `GET /api/target?path=` | Frame and actors of a scenario or variant |
+| `GET /api/runs?scenario=` | Live games of a scenario, with `finished`, `ended_early`, `max_turns` |
+| `GET /api/game?run=` | Game state: turns, `pending_turn`, `human_actors`, `periods`, `turn_unit`, `actor_actions` |
+| `GET /api/turn?run=&turn=` | Briefing, menus, outcome, `moves` (parsed actions per actor), `events` (card, news), `needs_translation` |
+| `GET /api/history?run=` | Every metric's value at the start and after each turn |
+| `GET /api/job?id=` | Job status and log |
+| `GET /api/hygiene?scenario=` | Model-setting warnings |
+| `POST /api/prepare` | Start a game (`target`, `human_actors`, `max_options`, `strategy`, `overrides`) or prepare the next menus (`target` = run dir) |
+| `POST /api/resolve` | Resolve a turn (`run`, `turn`, `picks` {actor: spec}) |
+| `POST /api/event-texts` | Write missing news texts (and turn-1 translation) for an older game |
+
+Behaviour worth knowing:
+
+- Progress: the engine reports progress with `print()`. `_JobStdout` copies those lines into the running job's log; the page maps them to plain text (`PROGRESS` in the page) and to the step row (`resolveSteps`, `prepareSteps`).
+- Picks: kept in the browser (`sessionStorage`, key `picks:<run>:<turn>`) as `{opts: [...], text}` per actor until resolve. `spec()` turns them into what the engine takes: an option number, or free text that carries every combined option's full text. On the server, `expand_option_refs()` attaches option texts to typed references like "3 and 6" (during `validate_picks`, so before the engine's multi-pick check).
+- Reveal toggle: `localStorage` key `reveal:<run>`; only affects display.
+- `parse_actions()` turns each actor's `2-actors/<id>.md` into headline plus text for the outcome and recap; it handles `###` headings (human picks), `**Bold:**` items, numbered lists and plain paragraphs.
+- Model-played actors resolve in parallel in `run_resolve_turn` (as in `Orchestrator._run_actors_step`); `workshop.actor_actions` caps their actions via the actor prompt.
+- Settings chosen at game start (`max_options`, `strategy`, `output_language`) are recorded in each turn's `menu.json` and reapplied by the chained menus, the news texts and the translation – not in the run's `config.json`.
+- Tests: `tests/test_facilitator.py` (server, helpers, parsing, translation, news) with the copied `scenarios/live-toy-example` fixture.
+
+Not built yet (ideas from use): team devices on a local router with per-team links and server-side picks; a compact team sheet and copies per team for printing; translating the interface's own labels, metric names and event-card backs.
+
 ## The loop
 
 One command starts or resumes a game – it finds the live-ready scenario, asks new-or-resume when there is anything to ask, and prepares the menus:
