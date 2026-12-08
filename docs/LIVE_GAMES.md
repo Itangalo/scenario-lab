@@ -74,7 +74,9 @@ workshop:
   tone: "plain, jargon-free, brisk"
 ```
 
-It renders into the menu and narrative prompts (as `workshop_guidance`, overridable per prompt type like any template). For a non-English group, use `output_language` (e.g. `--override output_language=German`) – menus and briefing content follow. The workshop leader knows the audience and picks the voice herself; there is deliberately no leader-facing notes file.
+An optional `actor_actions: 2` in the same block caps how many actions each model-played actor takes per turn. Human teams pick one option per turn, while model-played actors otherwise write three to five actions each and outweigh them. Since it changes the actor prompt, set it in a live variant rather than in a scenario used for batches.
+
+The audience and tone render into the menu and narrative prompts (as `workshop_guidance`, overridable per prompt type like any template). For a non-English group, use `output_language` (e.g. `--override output_language=German`) – menus and briefing content follow. The workshop leader knows the audience and picks the voice herself; there is deliberately no leader-facing notes file.
 
 ## 90-minute checklist
 
