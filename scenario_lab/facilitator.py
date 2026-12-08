@@ -210,19 +210,20 @@ def parse_actions(text: str) -> list[dict[str, str]]:
     body = text.split("## Actions", 1)[1] if "## Actions" in text else text
     body = re.split(r"\n## ", body, maxsplit=1)[0]
     actions: list[dict[str, str]] = []
-    pending_title: Optional[str] = None
+    in_section = False  # under a "### Title": every paragraph belongs to it
     for para in re.split(r"\n\s*\n", body):
         para = " ".join(line.strip() for line in para.strip().splitlines())
         if not para:
             continue
         if para.startswith("### "):
-            pending_title = para[4:].strip()
+            actions.append({"title": para[4:].strip(), "text": ""})
+            in_section = True
+            continue
+        if in_section:
+            actions[-1]["text"] = (actions[-1]["text"] + " " + para).strip()
             continue
         para = _LIST_MARK.sub("", para)
-        if pending_title is not None:
-            title, rest = pending_title, para
-            pending_title = None
-        elif (bold := _BOLD_HEADLINE.match(para)):
+        if (bold := _BOLD_HEADLINE.match(para)):
             title, rest = bold.group(1).strip().rstrip(":"), bold.group(2).strip()
         elif (first := _FIRST_SENTENCE.match(para)):
             title, rest = first.group(1).rstrip(".;:"), first.group(2).strip()
@@ -232,8 +233,6 @@ def parse_actions(text: str) -> list[dict[str, str]]:
         else:
             title, rest = para, ""
         actions.append({"title": _ACTION_PREFIX.sub("", title).strip(), "text": rest})
-    if pending_title is not None:
-        actions.append({"title": pending_title, "text": ""})
     return actions
 
 
@@ -303,7 +302,9 @@ def validate_picks(run_dir: str, turn: int, picks: dict[str, str]) -> dict[str, 
         raise LiveError(f"Missing picks for: {', '.join(missing)}.")
     cleaned: dict[str, str] = {}
     for aid in actor_ids:
-        spec = str(picks[aid]).strip()
+        # A move that names options by number gets their texts attached, so
+        # "3 and 6, combined" reaches the Game Master with content.
+        spec = expand_option_refs(str(picks[aid]).strip(), menus[aid])
         resolve_pick(spec, menus[aid])  # raises on out-of-range / multi-pick
         cleaned[aid] = spec
     return cleaned
@@ -402,6 +403,42 @@ def prepare_turn(
         emit(f"  {menu.actor_name}: {len(menu.options)} options")
     write_event_texts(str(run_dir), turn, log=emit)
     return {"run_dir": str(run_dir), "turn": turn}
+
+
+_REF_ONLY = re.compile(
+    r"^(?:options?|nr|no|#|\d+|and|or|plus|with|both|together|combined|combine|"
+    r"the|of|[\s,.&+/;:()\-–])*$",
+    re.IGNORECASE,
+)
+_REF_AFTER_WORD = re.compile(r"\boptions?\s+((?:\d+\s*(?:,|and|&|\+|or|/)?\s*)+)", re.IGNORECASE)
+
+
+def expand_option_refs(spec: str, menu: Any) -> str:
+    """Add the full text of menu options a free-text move refers to by number.
+
+    Players type things like "3 and 6, combined" or "option 2 plus a public
+    statement". The Game Master never sees the menu, so such a move arrives
+    without content; this appends the options' titles and texts. A move made
+    only of numbers and joining words counts all its numbers; otherwise only
+    numbers after "option(s)" count. Out-of-range numbers are ignored.
+    """
+    text = spec.strip()
+    if not text or text.isdigit():
+        return spec
+    if _REF_ONLY.match(text):
+        numbers = re.findall(r"\d+", text)
+    else:
+        numbers = [n for group in _REF_AFTER_WORD.findall(text) for n in re.findall(r"\d+", group)]
+    by_index = {o.index: o for o in menu.options}
+    refs = []
+    for n in numbers:
+        i = int(n)
+        if i in by_index and i not in refs and by_index[i].text.strip() not in text:
+            refs.append(i)
+    if not refs:
+        return spec
+    listed = "\n".join(f"- Option {i}, {by_index[i].title}: {by_index[i].text}" for i in refs)
+    return f"{text}\n\nThe menu options this move refers to:\n\n{listed}"
 
 
 def resolve_turn(

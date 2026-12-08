@@ -189,6 +189,15 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 }
 .option:hover { border-color: var(--line-strong); }
 .option.selected { border-color: var(--accent); background: linear-gradient(90deg, var(--accent-dim), transparent 60%), var(--panel-2); }
+.option { position: relative; }
+.option .combine {
+  position: absolute; top: 10px; right: 10px; background: transparent; color: var(--faint);
+  border: 1px solid var(--line-strong); padding: 5px 8px; font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+}
+.option .combine:hover { color: var(--accent); border-color: var(--accent-line); }
+.option.selected .combine { color: var(--accent); border-color: var(--accent-line); background: var(--accent-dim); }
+.option > span:nth-child(2) { padding-right: 96px; }
+.option { cursor: pointer; }
 .option .num {
   width: 32px; height: 32px; border: 1px solid var(--line-strong);
   display: grid; place-items: center; font: 700 14px/1 var(--mono); color: var(--muted);
@@ -397,7 +406,7 @@ footer a { color: var(--muted); }
 const $ = (id) => document.getElementById(id);
 const S = {
   scenarios: [], scenario: null, target: null, info: null, humans: new Set(),
-  run: null, game: null, history: null, turn: null, payload: null, tab: "briefing", picks: {},
+  run: null, game: null, history: null, turn: null, payload: null, tab: "briefing", sel: {},
 };
 
 function esc(s) {
@@ -649,7 +658,15 @@ async function showTurn(n) {
   catch (e) { showError(e.message); return; }
   S.turn = n; S.prev = null;
   if (!S.payload.resolved) {
-    S.picks = JSON.parse(sessionStorage.getItem(pickKey()) || "{}");
+    S.sel = {};
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(pickKey()) || "{}");
+      for (const [id, v] of Object.entries(saved)) {
+        if (v && typeof v === "object") S.sel[id] = { opts: (v.opts || []).map(Number), text: String(v.text || "") };
+        else if (/^\d+$/.test(String(v))) S.sel[id] = { opts: [+v], text: "" };
+        else S.sel[id] = { opts: [], text: String(v) };
+      }
+    } catch (e) { S.sel = {}; }
     S.tab = "briefing";
     if (n > 1) {
       try { S.prev = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n - 1}`); } catch (e) { S.prev = null; }
@@ -704,7 +721,7 @@ function render() {
   const tabs = [];
   if (!resolved) {
     tabs.push({ id: "briefing", label: "Briefing" });
-    for (const id of humans) tabs.push({ id, label: p.menus[id].actor_name, dot: true, ready: !!S.picks[id] });
+    for (const id of humans) tabs.push({ id, label: p.menus[id].actor_name, dot: true, ready: isReady(id) });
   } else {
     tabs.push({ id: "outcome", label: isFinal() ? "Final outcome" : "Outcome" });
     if (isFinal()) tabs.push({ id: "course", label: "Course of the game" });
@@ -765,7 +782,7 @@ function recapHtml() {
   const n = S.turn - 1;
   const moves = prev.moves || {};
   const mine = Object.keys(moves).filter((id) => moves[id].human).map((id) => moves[id].actions.map((a) =>
-    `<div class="move"><div class="label who">${esc(actorName(id))}</div>${/^chosen action$/i.test(a.title) ? `<h4>Your own move</h4><p>${esc(a.text)}</p>` : `<h4>${esc(a.title)}</h4>`}</div>`).join("")).join("");
+    `<div class="move"><div class="label who">${esc(actorName(id))}</div>${/^chosen action$/i.test(a.title) ? `<h4>${esc(moveTitle(a))}</h4><p>${esc(a.text)}</p>` : `<h4>${esc(a.title)}</h4>`}</div>`).join("")).join("");
   const moved = metricsAt(n).filter((d) => Math.abs(d.delta) >= 1 && !isFlag(d))
     .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 4);
   const shifts = moved.length ? '<div class="card-grid" style="margin-top:10px">' + moved.map((d) =>
@@ -780,25 +797,46 @@ function renderBriefing() {
   const next = humans.map((id) => `<button class="btn-ghost" data-goto="${esc(id)}">${esc(S.payload.menus[id].actor_name)}: your options →</button>`).join("");
   return `<div class="panel-head"><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>
     ${recapHtml()}
-    <div class="section-label label">Events this ${esc(unit())}${(S.payload.events || []).some((e) => e.headline) ? " · click a card to turn it" : ""}</div>${eventsHtml(S.payload.events)}
     <div class="section-label label">${first ? "The situation" : "What has happened"}</div><div class="prose">${md(sh.narrative)}</div>
+    <div class="section-label label">Events this ${esc(unit())}${(S.payload.events || []).some((e) => e.headline) ? " · click a card to turn it" : ""}</div>${eventsHtml(S.payload.events)}
     <div class="actions-row" style="margin-top:26px">${next}</div>`;
+}
+function sel(id) { return S.sel[id] || (S.sel[id] = { opts: [], text: "" }); }
+function isReady(id) { const x = sel(id); return x.opts.length > 0 || !!x.text.trim(); }
+/* What is sent for an actor: an option number, or a free-text move that
+   carries the full text of every option it combines. */
+function spec(id) {
+  const x = sel(id), text = x.text.trim(), menu = S.payload.menus[id];
+  if (x.opts.length === 1 && !text) return String(x.opts[0]);
+  if (!x.opts.length) return text;
+  const chosen = x.opts.map((i) => menu.options.find((o) => o.index === i)).filter(Boolean);
+  const nums = chosen.map((o) => o.index).join(" and ");
+  let out = (chosen.length > 1 ? `A combined move: options ${nums} from this turn's menu, carried out together.` : `Option ${nums} from this turn's menu, with an addition.`) + "\n\n";
+  out += chosen.map((o) => `- ${o.title}: ${o.text}`).join("\n");
+  if (text) out += `\n\nThe player adds: ${text}`;
+  return out;
+}
+function choiceLine(id) {
+  const x = sel(id), text = x.text.trim();
+  if (!x.opts.length) return text ? "Chosen: <b>your own move</b>" : "No choice yet.";
+  const opts = x.opts.length === 1 ? `option ${x.opts[0]}` : `options ${x.opts.join(" + ")}, combined`;
+  return `Chosen: <b>${esc(opts)}</b>${text ? " <b>with your note</b>" : ""}`;
 }
 function renderActor(id) {
   const m = S.payload.menus[id];
-  const pick = S.picks[id] || "";
-  const isNum = /^\d+$/.test(pick);
-  const opts = m.options.map((o) =>
-    `<button class="option ${isNum && +pick === o.index ? "selected" : ""}" data-opt="${o.index}"><span class="num">${o.index}</span><span><h4>${esc(o.title)}</h4><p>${esc(o.text)}</p></span></button>`).join("");
-  const own = !isNum && pick ? pick : "";
-  const chosen = isNum ? (m.options.find((o) => o.index === +pick) || {}).title : (own ? "your own move" : "");
+  const x = sel(id);
+  const opts = m.options.map((o) => {
+    const on = x.opts.includes(o.index);
+    return `<div class="option ${on ? "selected" : ""}" data-opt="${o.index}" role="button" tabindex="0"><span class="num">${o.index}</span><span><h4>${esc(o.title)}</h4><p>${esc(o.text)}</p></span><button class="combine" data-add="${o.index}" title="Combine this option with others">${on && x.opts.length > 1 ? "✓ Combined" : "+ Combine"}</button></div>`;
+  }).join("");
+  const cap = S.game.actor_actions ? ` For comparison, each model-played actor takes at most ${(["", "one action", "two actions", "three actions", "four actions", "five actions"][S.game.actor_actions] || S.game.actor_actions + " actions")} per ${esc(unit())}.` : "";
   return `<div class="panel-head"><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>
-    <p class="actor-intro">Choose one option, or write a move of your own below. The other actors decide at the same time.</p>
+    <p class="actor-intro">Choose an option, combine several with <b>+ Combine</b>, or write a move of your own below. The other actors decide at the same time.</p>
     <div class="options">${opts}</div>
-    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div>
-      <p class="hint" style="margin:8px 0 0;max-width:72ch">You can write a move of your own or combine options, for example option 2 together with part of option 4. The Game Master judges how likely each move is to succeed in the world as it stands: the more you try at once, and the more ambitious it is, the more likely it is to stall or only partly work.${S.game.actor_actions ? ` For comparison, each model-played actor takes at most ${(["", "one action", "two actions", "three actions", "four actions", "five actions"][S.game.actor_actions] || S.game.actor_actions + " actions")} per ${esc(unit())}.` : ""}</p>
-      <textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this ${esc(unit())}…">${esc(own)}</textarea></div>
-    <div class="choice-line" id="choice-line">${chosen ? `Chosen: <b>${esc(chosen)}</b>` : "No choice yet."}</div>`;
+    <div class="own-move ${x.text.trim() ? "selected" : ""}"><div class="label">Your own move, or a note to the chosen options</div>
+      <p class="hint" style="margin:8px 0 0;max-width:72ch">Anything you write here is added to the options you have chosen, or stands as a move of your own if none is chosen. The Game Master judges how likely each move is to succeed in the world as it stands: the more you try at once, and the more ambitious it is, the more likely it is to stall or only partly work.${cap}</p>
+      <textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this ${esc(unit())}, or how to carry out the chosen options…">${esc(x.text)}</textarea></div>
+    <div class="choice-line" id="choice-line">${choiceLine(id)}</div>`;
 }
 function renderOutcome() {
   const sh = parseSheet(S.payload.outcome_md);
@@ -814,6 +852,12 @@ function renderOutcome() {
     <div class="section-label label">Biggest shifts</div>${movedHtml}
     <div class="section-label label">Events this ${esc(unit())}</div>${eventsHtml(S.payload.events)}`;
 }
+function moveTitle(a) {
+  if (!/^chosen action$/i.test(a.title)) return a.title;
+  if (/^A combined move/.test(a.text)) return "Combined move";
+  if (/^Option \d+ from this turn's menu, with an addition/.test(a.text)) return "Chosen option, with your note";
+  return "Your own move";
+}
 function actorName(id) {
   const a = (S.game.actors || []).find((x) => x.id === id);
   return a ? a.name : id;
@@ -825,7 +869,7 @@ function movesHtml() {
   const human = ids.filter((id) => moves[id].human);
   const others = ids.filter((id) => !moves[id].human);
   const mine = human.map((id) => moves[id].actions.map((a) =>
-    `<div class="move"><div class="label who">${esc(actorName(id))}</div><h4>${esc(/^chosen action$/i.test(a.title) ? "Your own move" : a.title)}</h4>${a.text ? `<p>${esc(a.text)}</p>` : ""}</div>`).join("")).join("");
+    `<div class="move"><div class="label who">${esc(actorName(id))}</div><h4>${esc(moveTitle(a))}</h4>${a.text ? `<p>${esc(a.text)}</p>` : ""}</div>`).join("")).join("");
   return (human.length ? `<div class="section-label label">${human.length === 1 ? "Your move" : "Your moves"}</div><div class="moves">${mine}</div>` : "") +
     othersHtml(moves);
 }
@@ -848,34 +892,44 @@ function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
   document.querySelectorAll(".flip:not(.static)").forEach((c) => c.onclick = () => c.classList.toggle("flipped"));
   document.querySelectorAll("[data-turn]").forEach((b) => b.onclick = () => showTurn(+b.dataset.turn));
-  document.querySelectorAll(".option").forEach((b) => b.onclick = () => { S.picks[S.tab] = String(b.dataset.opt); savePicks(); render(); });
+  document.querySelectorAll(".option").forEach((b) => b.onclick = () => {
+    const x = sel(S.tab), i = +b.dataset.opt;
+    x.opts = x.opts.length === 1 && x.opts[0] === i ? [] : [i];
+    savePicks(); keepScroll(render);
+  });
+  document.querySelectorAll(".combine").forEach((b) => b.onclick = (ev) => {
+    ev.stopPropagation();
+    const x = sel(S.tab), i = +b.dataset.add;
+    x.opts = x.opts.includes(i) ? x.opts.filter((k) => k !== i) : x.opts.concat([i]).sort((a, c) => a - c);
+    savePicks(); keepScroll(render);
+  });
   const ta = $("own-move");
   if (!ta) return;
   ta.oninput = () => {
-    const v = ta.value.trim();
-    if (v) S.picks[S.tab] = v;
-    else if (!/^\d+$/.test(S.picks[S.tab] || "")) delete S.picks[S.tab];
+    sel(S.tab).text = ta.value;
     savePicks();
-    if (v) document.querySelectorAll(".option").forEach((o) => o.classList.remove("selected"));
-    ta.parentElement.classList.toggle("selected", !!v);
-    $("choice-line").innerHTML = v ? "Chosen: <b>your own move</b>" : "No choice yet.";
+    ta.parentElement.classList.toggle("selected", !!ta.value.trim());
+    $("choice-line").innerHTML = choiceLine(S.tab);
     updateReady();
   };
 }
-function savePicks() { sessionStorage.setItem(pickKey(), JSON.stringify(S.picks)); }
+function keepScroll(fn) { const y = window.scrollY; fn(); window.scrollTo({ top: y }); }
+function savePicks() { sessionStorage.setItem(pickKey(), JSON.stringify(S.sel)); }
 function updateReady() {
   const humans = humanIds();
-  $("ready-list").innerHTML = humans.map((id) => `<span class="${S.picks[id] ? "ok" : ""}">${esc(S.payload.menus[id].actor_name)}</span>`).join("");
-  $("resolve-btn").disabled = !humans.every((id) => S.picks[id]);
+  $("ready-list").innerHTML = humans.map((id) => `<span class="${isReady(id) ? "ok" : ""}">${esc(S.payload.menus[id].actor_name)}</span>`).join("");
+  $("resolve-btn").disabled = !humans.every((id) => isReady(id));
   document.querySelectorAll(".tab").forEach((t) => {
     const dot = t.querySelector(".dot");
-    if (dot) dot.classList.toggle("ready", !!S.picks[t.dataset.tab]);
+    if (dot) dot.classList.toggle("ready", isReady(t.dataset.tab));
   });
 }
 async function resolveTurn() {
   clearError();
   try {
-    const { job } = await api("/api/resolve", { run: S.run, turn: S.turn, picks: S.picks });
+    const picks = {};
+    for (const id of humanIds()) picks[id] = spec(id);
+    const { job } = await api("/api/resolve", { run: S.run, turn: S.turn, picks });
     await waitJob(job, "Resolving " + periodOf(S.turn), "The other actors are moving",
       `The model plays the other actors, works out what the ${unit()} brings and prepares the next briefing. This usually takes one to two minutes.`,
       resolveSteps());

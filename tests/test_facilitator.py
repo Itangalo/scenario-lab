@@ -485,3 +485,32 @@ def test_card_text_drops_game_master_instructions():
             "The Game Master may raise international_coordination by up to 10.")
     assert card_text(text) == "Researchers publish a method. Others reproduce it within weeks."
     assert card_text("Something good happens. Decide what it is from the world.") == "Something good happens."
+
+
+def test_expand_option_refs_adds_referenced_option_texts(prepared_game):
+    from scenario_lab.facilitator import expand_option_refs
+    from scenario_lab.live import read_menus
+
+    menu = read_menus(Path(prepared_game), 1)["eu"]  # options: 1 Sign the accord, 2 Hold back
+    assert expand_option_refs("2", menu) == "2"
+    combined = expand_option_refs("1 and 2, combined", menu)
+    assert "Option 1, Sign the accord" in combined and "Option 2, Hold back" in combined
+    assert combined.startswith("1 and 2, combined")
+    noted = expand_option_refs("Option 2 plus a public statement on AI", menu)
+    assert "Option 2, Hold back" in noted and "Option 1" not in noted
+    plain = "Invest 3 billion in 2 new labs"
+    assert expand_option_refs(plain, menu) == plain
+    assert expand_option_refs("9 and 7", menu) == "9 and 7"
+    composed = (
+        "A combined move: options 1 and 2 from this turn's menu, carried out together.\n\n"
+        f"- {menu.options[0].title}: {menu.options[0].text}\n- {menu.options[1].title}: {menu.options[1].text}"
+    )
+    assert expand_option_refs(composed, menu) == composed
+
+
+def test_resolve_sends_expanded_combined_move(prepared_game):
+    resolve_turn(prepared_game, 1, {"us-gov": "1 and 2", "us-labs": "2", "china": "1", "eu": "Hold firm"})
+    doc = (Path(prepared_game) / "turn-01" / "2-actors" / "us-gov.md").read_text()
+    assert "Option 1, Sign the accord" in doc and "Option 2, Hold back" in doc
+    moves = turn_payload(prepared_game, 1)["moves"]["us-gov"]["actions"]
+    assert len(moves) == 1 and "Hold back" in moves[0]["text"]
