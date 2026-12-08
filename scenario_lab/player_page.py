@@ -611,11 +611,18 @@ function stepStates(steps, log, finished) {
 function renderSteps(steps, log, finished) {
   if (!steps || !steps.length) { $("overlay-steps").innerHTML = ""; return null; }
   const states = stepStates(steps, log, finished);
-  $("overlay-steps").innerHTML = steps.map((st, i) => `<span class="${states[i]}">${esc(st.label)}</span>`).join("");
-  const deciding = steps.filter((st, i) => st.actor && states[i] === "active").map((st) => st.label);
-  if (!deciding.length) return null;
-  if (deciding.length === 1) return `${deciding[0]} is still deciding`;
-  return `Deciding at the same time: ${deciding.join(", ")}`;
+  // Actors light up while they are deciding and go back to the base state
+  // when done; the other steps keep their done marking.
+  $("overlay-steps").innerHTML = steps.map((st, i) =>
+    `<span class="${st.actor && states[i] === "done" ? "" : states[i]}">${esc(st.label)}</span>`).join("");
+  const working = steps.some((st, i) => st.actor && states[i] === "active");
+  if (!working) return null;
+  let lastDone = null;
+  for (const line of log) {
+    const st = steps.find((x) => x.actor && x.doneRe.test(line));
+    if (st) lastDone = st.label;
+  }
+  return lastDone ? `${lastDone} has decided` : "The other actors are deciding";
 }
 async function waitJob(jobId, label, title, text, steps) {
   $("overlay-label").textContent = label; $("overlay-title").textContent = title; $("overlay-text").textContent = text;
