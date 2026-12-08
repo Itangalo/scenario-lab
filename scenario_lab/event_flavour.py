@@ -104,13 +104,17 @@ def describe_events(scenario: Any, triggered: list[dict]) -> list[dict[str, Any]
                 }
             )
         else:
+            # A facilitator inject reads as an ordinary event to the players;
+            # anything else unlisted is an emergent development.
+            injected = bool(event.get("injected"))
             described.append(
                 {
                     "id": event_id,
-                    "title": humanize_id(event_id.removeprefix("emergent_")),
+                    "title": str(event.get("title") or "")
+                    or humanize_id(event_id.removeprefix("emergent_")),
                     "description": " ".join(str(event.get("description") or "").split()),
                     "card": card_text(str(event.get("description") or "")),
-                    "emergent": True,
+                    "emergent": not injected,
                 }
             )
     return described

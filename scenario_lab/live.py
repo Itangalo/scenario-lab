@@ -520,7 +520,7 @@ def event_display_line(scenario: Scenario, event: dict) -> str:
         title = listed.display_name
         summary = first_sentence(listed.description)
     else:
-        title = humanize_id(event_id.removeprefix("emergent_"))
+        title = str(event.get("title") or "") or humanize_id(event_id.removeprefix("emergent_"))
         summary = first_sentence(str(event.get("description") or ""))
         if event.get("emergent"):
             title = f"{title} (new development)"
@@ -765,11 +765,59 @@ def is_live_run(run_dir: Path) -> bool:
     return bool(isinstance(config, dict) and config.get("live"))
 
 
+INJECT_QUEUE_FILENAME = "live-injects.json"
+
+
+def inject_queue_path(run_dir: Path) -> Path:
+    """Where a game keeps facilitator injects waiting for a later turn."""
+    return run_dir / INJECT_QUEUE_FILENAME
+
+
+def read_inject_queue(run_dir: Path) -> dict[str, list[dict]]:
+    """Queued injects by turn number (as a string key); empty when none."""
+    try:
+        data = json.loads(inject_queue_path(run_dir).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        str(k): [e for e in v if isinstance(e, dict) and e.get("id")]
+        for k, v in data.items()
+        if isinstance(v, list)
+    }
+
+
+def write_inject_queue(run_dir: Path, queue: dict[str, list[dict]]) -> None:
+    """Persist the inject queue; removes the file when nothing is queued."""
+    path = inject_queue_path(run_dir)
+    queue = {k: v for k, v in queue.items() if v}
+    if not queue:
+        if path.exists():
+            path.unlink()
+        return
+    path.write_text(json.dumps(queue, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
+def merge_events(triggered: list[dict], extra: list[dict]) -> list[dict]:
+    """Add events to a turn's list, skipping ids already in it."""
+    seen = {str(e.get("id")) for e in triggered}
+    merged = list(triggered)
+    for event in extra:
+        if str(event.get("id")) not in seen:
+            merged.append(dict(event))
+            seen.add(str(event.get("id")))
+    return merged
+
+
 def ensure_turn_events(orchestrator, output_manager, run_dir: Path, turn: int) -> list[dict]:
     """Return turn N's triggered events, rolling the dice only once.
 
     A re-run ``live-menu`` reuses the recorded events so the teams' situation
-    cannot silently change under a regenerated menu.
+    cannot silently change under a regenerated menu. Events a facilitator
+    queued for this turn (``live-injects.json``) join the rolled ones and
+    leave the queue, so they reach the menus and the Game Master like any
+    other event of the turn.
     """
     try:
         return load_triggered_events(run_dir, turn, required=True)
@@ -777,9 +825,107 @@ def ensure_turn_events(orchestrator, output_manager, run_dir: Path, turn: int) -
         pass
     print(f"Rolling events for turn {turn} (waiting for the model)...")
     triggered = orchestrator._run_events_step(turn)
+    queue = read_inject_queue(run_dir)
+    queued = queue.pop(str(turn), [])
+    if queued:
+        triggered = merge_events(triggered, queued)
+        print(f"  → {len(queued)} facilitator event(s) added")
     output_manager.save_events(turn, triggered)
+    if queued:
+        write_inject_queue(run_dir, queue)
     print(f"  → {len(triggered)} events triggered")
     return triggered
+
+
+def regenerate_menus(
+    run_dir: Path,
+    turn: int,
+    actors: Optional[list[str]] = None,
+    llm_client=None,
+) -> dict[str, ActorMenu]:
+    """Write a pending turn's menus again, keeping its events and settings.
+
+    ``actors`` limits the rewrite to those teams; every other team keeps its
+    current options. Strategy, option count, model-played actors and config
+    overrides come from the turn's menu.json, so the new options are written
+    exactly as the old ones were, only with a fresh draw (and with any event
+    added to the turn since). The briefing and team sheets are rewritten too.
+    """
+    from .cli import apply_config_overrides
+    from .loader import get_time_period
+    from .orchestrator import Orchestrator
+
+    if turn not in pending_live_turns(run_dir):
+        raise LiveError(
+            f"Turn {turn} is not waiting for picks, so its options cannot be rewritten."
+        )
+    try:
+        recorded = json.loads(menu_json_path(run_dir, turn).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise LiveError(f"Cannot read the menu record of turn {turn}: {e}")
+    current = read_menus(run_dir, turn)
+    targets = list(current) if not actors else [a for a in current if a in set(actors)]
+    unknown = sorted(set(actors or []) - set(current))
+    if unknown:
+        raise LiveError(f"No team plays: {', '.join(unknown)}.")
+
+    strategy = str(recorded.get("strategy") or DIRECT_STRATEGY)
+    max_options = int(recorded.get("max_options") or 6)
+    samples = int(recorded.get("samples") or 4)
+    overrides = [str(o) for o in recorded.get("config_overrides") or []]
+    model_played = [str(a) for a in recorded.get("llm_actors") or []]
+
+    scenario, _ = open_live_state(run_dir, turn)
+    seed = read_run_seed(run_dir)
+    if seed is not None:
+        scenario.config.random_seed = seed
+    apply_config_overrides(scenario, overrides)
+    output_manager = attach_output_manager(scenario, run_dir)
+    orchestrator = Orchestrator(scenario, llm_client=llm_client, output_manager=output_manager)
+    try:
+        triggered_events = load_triggered_events(run_dir, turn, required=True)
+        fresh: dict[str, ActorMenu] = {}
+
+        def _generate(actor_id: str) -> ActorMenu:
+            return generate_menu(
+                orchestrator, actor_id, turn, triggered_events, max_options,
+                strategy=strategy, samples=samples,
+            )
+
+        with ThreadPoolExecutor(max_workers=max(1, min(len(targets), 4))) as executor:
+            futures = {executor.submit(_generate, aid): aid for aid in targets}
+            for future in as_completed(futures):
+                menu = future.result()
+                fresh[menu.actor_id] = menu
+                print(f"  → {menu.actor_name}: {len(menu.options)} options")
+        menus = {aid: fresh.get(aid, current[aid]) for aid in current}
+        write_menus(
+            run_dir, turn, menus, strategy, max_options, samples,
+            config_overrides=overrides, llm_actors=model_played,
+        )
+        time_period = get_time_period(
+            scenario.config.start_date, turn, scenario.config.time_scale
+        )
+        write_handouts(scenario, run_dir, turn, time_period, triggered_events, menus)
+        output_manager.save_costs(orchestrator.get_run_costs(), merge_existing=True)
+        return menus
+    finally:
+        orchestrator.close()
+
+
+def rewrite_briefing(run_dir: Path, turn: int) -> None:
+    """Write a pending turn's briefing and team sheets again from its files.
+
+    Used after the turn's events change without new options: no model call.
+    """
+    from .cli import apply_config_overrides
+    from .loader import get_time_period
+
+    scenario, _ = open_live_state(run_dir, turn)
+    apply_config_overrides(scenario, recorded_overrides(run_dir, turn))
+    triggered_events = load_triggered_events(run_dir, turn, required=False) or []
+    time_period = get_time_period(scenario.config.start_date, turn, scenario.config.time_scale)
+    write_handouts(scenario, run_dir, turn, time_period, triggered_events, read_menus(run_dir, turn))
 
 
 def run_menu_turn(
@@ -1438,6 +1584,34 @@ class LiveRun:
     pending_turn: Optional[int]  # newest turn with menus but no resolution
 
 
+def _has_live_variant_or_games(scenario_dir: Path) -> bool:
+    """Whether a scenario without its own ``workshop:`` block is still playable live.
+
+    A scenario may keep its workshop settings in a variant under ``live/`` so
+    that normal batch runs stay unchanged, or may already hold live games
+    started from such a variant. Either makes it worth listing, so existing
+    games can be opened.
+    """
+    import yaml
+
+    live_dir = scenario_dir / "live"
+    if live_dir.is_dir():
+        for variant in sorted(live_dir.glob("*.yaml")):
+            try:
+                data = yaml.safe_load(variant.read_text(encoding="utf-8"))
+            except (OSError, yaml.YAMLError):
+                continue
+            if isinstance(data, dict) and "workshop" in data:
+                return True
+    runs_dir = scenario_dir / "runs"
+    if runs_dir.is_dir():
+        try:
+            return any(d.name.startswith(LIVE_RUN_PREFIX) for d in iter_run_dirs(runs_dir))
+        except OSError:
+            return False
+    return False
+
+
 def find_live_scenarios(scenarios_root: Path) -> list[LiveScenario]:
     """List scenario directories built for live runs.
 
@@ -1459,7 +1633,9 @@ def find_live_scenarios(scenarios_root: Path) -> list[LiveScenario]:
             data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
         except (OSError, yaml.YAMLError):
             continue
-        if not isinstance(data, dict) or "workshop" not in data:
+        if not isinstance(data, dict):
+            continue
+        if "workshop" not in data and not _has_live_variant_or_games(child):
             continue
         found.append(
             LiveScenario(path=child, name=str(data.get("name") or child.name))

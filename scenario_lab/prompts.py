@@ -738,6 +738,9 @@ class PromptBuilder:
             event_obj = next((e for e in self.scenario.events if e.id == event["id"]), None)
             if event_obj:
                 event_lines.append(f"**{event_obj.id}:** {event_obj.description}")
+            elif event.get("description") and event.get("injected"):
+                title = event.get("title") or event["id"]
+                event_lines.append(f"**{title}:** {event['description']}")
             elif event.get("description"):
                 event_lines.append(f"**{event['id']} (emergent event):** {event['description']}")
         return "\n".join(event_lines)

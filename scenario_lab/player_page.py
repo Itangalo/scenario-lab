@@ -8,14 +8,7 @@ move freely between the browser and the CLI. Self-contained: no build step and n
 offline on the facilitator's laptop.
 """
 
-PLAYER_HTML = r"""<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scenario Lab</title>
-<style>
-:root {
+BASE_CSS = r""":root {
   color-scheme: dark;
   --bg: #0b0e13;
   --bg-grid: rgba(255,255,255,.025);
@@ -365,8 +358,59 @@ details.others[open] > summary::before { content: "▾ "; }
 .card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
 .card { background: var(--panel-2); border: 1px solid var(--line); padding: 14px 16px; }
 footer { color: var(--faint); font-size: 12.5px; text-align: center; padding: 28px; }
+
+/* Facilitator tools and admin desk (shared) */
+.fac-box { width: min(860px, 94vw); max-height: 88vh; overflow-y: auto; }
+.fac-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.fac-section { border-top: 1px solid var(--line); margin-top: 22px; padding-top: 18px; }
+.fac-section h3 { font: 600 16px/1.3 var(--sans); margin: 0 0 6px; }
+.field { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.field input, .field select, .field textarea, .inline-input {
+  background: var(--bg); color: var(--text); border: 1px solid var(--line-strong); padding: 9px 10px; font: 14px/1.45 var(--sans);
+}
+.field textarea { min-height: 76px; resize: vertical; }
+.field input:focus, .field select:focus, .field textarea:focus, .inline-input:focus { outline: none; border-color: var(--accent); }
+.row { display: flex; gap: 12px; flex-wrap: wrap; align-items: flex-end; }
+.row > .field { flex: 1; min-width: 160px; }
+.pick-list { display: grid; gap: 6px; max-height: 260px; overflow-y: auto; margin-top: 10px; padding-right: 4px; }
+.pick { display: grid; grid-template-columns: 18px 1fr; gap: 10px; text-align: left; color: var(--text); background: var(--panel-2); border: 1px solid var(--line); padding: 10px 12px; cursor: pointer; }
+.pick:hover { border-color: var(--line-strong); }
+.pick.selected { border-color: var(--accent); background: linear-gradient(90deg, var(--accent-dim), transparent 60%), var(--panel-2); }
+.pick .radio { width: 14px; height: 14px; border: 1.5px solid var(--line-strong); border-radius: 50%; margin-top: 3px; }
+.pick.selected .radio { background: var(--accent); border-color: var(--accent); }
+.pick b { font-weight: 600; }
+.pick p { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+.badge { font: 600 10.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; border: 1px solid var(--line-strong); color: var(--muted); padding: 3px 6px; white-space: nowrap; }
+.badge.accent { color: var(--accent); border-color: var(--accent-line); }
+.badge.signal { color: var(--signal); border-color: rgba(95,183,168,.45); }
+.badge.alert { color: var(--alert); border-color: rgba(226,103,90,.5); }
+.list-line { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.list-line:last-child { border-bottom: 0; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); }
+.seg button { background: transparent; color: var(--muted); border: 0; padding: 8px 12px; font: 600 11.5px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.seg button.on { background: var(--accent-dim); color: var(--accent); }
+.btn-small { padding: 7px 10px !important; font-size: 11px !important; }
+.btn-danger { border-color: rgba(226,103,90,.6) !important; color: #f3c3bd !important; }
+.btn-danger:hover { border-color: var(--alert) !important; }
+.band-legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); margin: 6px 0 14px; }
+.band-legend i { display: inline-block; width: 18px; height: 8px; margin-right: 6px; vertical-align: middle; }
+table.plain { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+table.plain td, table.plain th { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
+table.plain th { font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+table.plain td.num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.sharebar { position: relative; height: 6px; background: var(--line); width: 120px; display: inline-block; vertical-align: middle; }
+.sharebar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
 footer a { color: var(--muted); }
-</style>
+"""
+
+PLAYER_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario Lab</title>
+<style>
+""" + BASE_CSS + r"""</style>
 </head>
 <body>
 <div class="topbar">
@@ -375,6 +419,7 @@ footer a { color: var(--muted); }
   <div class="spacer"></div>
   <div class="turntrack" id="turntrack"></div>
   <div class="period-chip hidden" id="period-chip"></div>
+  <button class="btn-ghost btn-small hidden" id="fac-btn" title="Add events, rewrite options, undo a turn, replay from a turn">Facilitator</button>
 </div>
 
 <main>
@@ -455,7 +500,14 @@ footer a { color: var(--muted); }
   </div>
 </div>
 
-<footer>Scenario Lab · simulated futures, not forecasts</footer>
+<div class="overlay hidden" id="fac">
+  <div class="overlay-box fac-box">
+    <div class="fac-head"><div><div class="label">Facilitator tools</div><h2 id="fac-title" style="margin-top:8px">This game</h2></div><button class="btn-ghost btn-small" id="fac-close">Close</button></div>
+    <div id="fac-body"></div>
+  </div>
+</div>
+
+<footer>Scenario Lab · simulated futures, not forecasts · <a href="/admin">Workshop desk</a></footer>
 <div id="print-area"></div>
 
 <script>
@@ -524,7 +576,7 @@ function clearError() { $("error").classList.add("hidden"); }
 async function loadSetup() {
   S.run = null; S.game = null; history.replaceState(null, "", location.pathname);
   $("setup").classList.remove("hidden"); $("game").classList.add("hidden");
-  $("game-title").textContent = ""; $("turntrack").innerHTML = ""; $("period-chip").classList.add("hidden");
+  $("game-title").textContent = ""; $("turntrack").innerHTML = ""; $("period-chip").classList.add("hidden"); $("fac-btn").classList.add("hidden");
   try { S.scenarios = (await api("/api/play/scenarios")).scenarios; }
   catch (e) { showError(e.message); return; }
   const list = $("scenario-list");
@@ -556,7 +608,8 @@ async function loadRuns() {
       const n = r.completed_turns || 0;
       const played = `${n}${r.max_turns ? " of " + r.max_turns : ""} turn${(r.max_turns || n) === 1 ? "" : "s"} played`;
       const status = r.finished ? (r.ended_early ? "Ended early" : "Finished") : "";
-      return `<button class="run-row ${r.finished ? "finished" : ""}" data-run="${esc(r.run_dir)}"><span class="mono">${esc(r.name)}</span><span>${played}</span>${status ? `<span class="label status">${status}</span>` : ""}<span class="spacer"></span><span class="label go">${r.finished ? "Review →" : "Continue →"}</span></button>`;
+      const tags = (r.dry_run ? '<span class="badge">Dry run</span>' : "") + (r.label && !r.dry_run ? `<span>${esc(r.label)}</span>` : "");
+      return `<button class="run-row ${r.finished ? "finished" : ""}" data-run="${esc(r.run_dir)}"><span class="mono">${esc(r.name)}</span>${tags}<span>${played}</span>${status ? `<span class="label status">${status}</span>` : ""}<span class="spacer"></span><span class="label go">${r.finished ? "Review →" : "Continue →"}</span></button>`;
     }).join("");
     $("run-list").querySelectorAll(".run-row").forEach((b) => b.onclick = () => openGame(b.dataset.run));
   } catch (e) { /* listing earlier games is optional */ }
@@ -722,11 +775,13 @@ async function waitJob(jobId, label, title, text, steps) {
 }
 
 /* ---------- Game ---------- */
-async function openGame(runDir) {
+async function openGame(runDir, tab) {
   clearError();
   S.run = runDir; history.replaceState(null, "", "#run=" + encodeURIComponent(runDir));
-  $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
+  $("setup").classList.add("hidden"); $("game").classList.remove("hidden"); $("fac-btn").classList.remove("hidden");
+  S.debrief = null;
   await refreshGame();
+  if (tab && S.payload && S.payload.resolved) { S.tab = tab; render(); }
 }
 async function refreshGame(preferOutcome) {
   try {
@@ -734,7 +789,7 @@ async function refreshGame(preferOutcome) {
     S.history = await api("/api/history?run=" + encodeURIComponent(S.run));
   } catch (e) { showError(e.message); return; }
   const g = S.game;
-  $("game-title").textContent = g.scenario_name;
+  $("game-title").textContent = g.scenario_name + (g.meta && g.meta.label ? " · " + g.meta.label : "");
   if (g.pending_turn && !preferOutcome) return showTurn(g.pending_turn);
   const last = g.completed_turns || 0;
   if (last > 0) return showTurn(last);
@@ -825,6 +880,7 @@ function render() {
   } else {
     tabs.push({ id: "outcome", label: isFinal() ? "Final outcome" : "Outcome" });
     if (isFinal()) tabs.push({ id: "course", label: "Course of the game" });
+    if (S.turn === done) tabs.push({ id: "debrief", label: "Compared with simulations" });
   }
   if (!tabs.find((t) => t.id === S.tab)) S.tab = tabs[0].id;
   $("tabs").innerHTML = tabs.map((t) =>
@@ -835,6 +891,7 @@ function render() {
   if (S.tab === "briefing") panel.innerHTML = renderBriefing();
   else if (S.tab === "outcome") panel.innerHTML = renderOutcome();
   else if (S.tab === "course") panel.innerHTML = renderCourse();
+  else if (S.tab === "debrief") panel.innerHTML = renderDebrief();
   else panel.innerHTML = renderActor(S.tab);
   bindPanel();
 
@@ -990,6 +1047,8 @@ function renderCourse() {
 }
 function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
+  const setSel = $("debrief-set");
+  if (setSel) setSel.onchange = () => loadDebrief(setSel.value);
   document.querySelectorAll(".flip:not(.static)").forEach((c) => c.onclick = () => c.classList.toggle("flipped"));
   document.querySelectorAll("[data-turn]").forEach((b) => b.onclick = () => showTurn(+b.dataset.turn));
   document.querySelectorAll("[data-print]").forEach((b) => b.onclick = () => printSheets(b.dataset.print, b.dataset.actor));
@@ -1122,6 +1181,228 @@ function printSheets(what, actorId) {
   window.print();
 }
 
+/* ---------- Debrief: this game against the simulated runs ---------- */
+function renderDebrief() {
+  const d = S.debrief;
+  if (!d || d.run_dir !== S.run || d.turns !== (S.game.completed_turns || 0)) {
+    if (!S.debriefLoading) loadDebrief(d && d.run_dir === S.run ? d.batch : "");
+    return `<div class="panel-head"><div><div class="label">Debrief</div><h2>Compared with simulations</h2></div></div><p class="hint">Reading the simulated runs…</p>`;
+  }
+  const sets = d.sets || [];
+  const setSel = `<label class="field" style="max-width:320px;margin:0"><span class="label">Compare with</span><select id="debrief-set"><option value="">All simulated runs (${sets.reduce((a, x) => a + x.runs, 0)})</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === d.batch ? "selected" : ""}>${esc(x.id)} (${x.runs})</option>`).join("")}</select></label>`;
+  const head = `<div class="panel-head"><div><div class="label">Debrief · after ${d.turns} ${d.turns === 1 ? "turn" : "turns"}</div><h2>Compared with simulations</h2></div>${sets.length ? setSel : ""}</div>`;
+  if (!d.runs) return head + `<p class="hint">This scenario has no simulated runs to compare with yet. Start a batch from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`;
+  const legend = `<div class="band-legend"><span><i style="background:rgba(95,183,168,.16)"></i>8 of 10 simulated runs</span><span><i style="background:rgba(95,183,168,.34)"></i>middle half</span><span><i style="height:0;border-top:1.5px dashed #5fb7a8"></i>median</span><span><i style="height:3px;background:#e3a83c"></i>this game</span></div>`;
+  const cards = d.metrics.map((m) => {
+    const f = m.final;
+    let where = "";
+    if (f.percentile != null && f.n) {
+      const p = f.percentile;
+      where = p >= 90 ? "Higher than almost all simulated runs" : p <= 10 ? "Lower than almost all simulated runs" :
+        p >= 70 ? `Higher than most simulated runs (${p}%)` : p <= 30 ? `Lower than most simulated runs (${100 - p}% end higher)` : "Within the usual range";
+    } else where = "No simulated run reached this turn";
+    return `<div class="card"><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(f.value, m)}</span></div>${isFlag(m) ? "" : bandChart(m, 236, 70)}<div class="metric-ref">${esc(where)}</div></div>`;
+  }).join("");
+  const term = d.terminations;
+  const termLine = term.simulated || term.game ? `<p class="hint" style="margin-top:10px">Ended early (a termination condition such as a global catastrophe): ${term.simulated} of ${d.runs} simulated runs within ${d.turns} turns; this game ${term.game ? "<b style=\"color:var(--alert)\">did</b>" : "did not"}.</p>` : "";
+  const evRows = d.events.slice(0, 30).map((e) =>
+    `<tr><td>${esc(e.title)}</td><td class="num"><span class="sharebar"><i style="width:${Math.round((e.share || 0) * 100)}%"></i></span> ${e.share == null ? "–" : Math.round(e.share * 100) + "%"}</td><td>${e.in_game ? '<span class="badge accent">Happened</span>' : '<span class="hint">–</span>'}</td></tr>`).join("");
+  return head + `<p class="actor-intro">Where this game went, against ${d.runs} simulated run${d.runs === 1 ? "" : "s"} of the same scenario in which the model played every actor. A game outside the usual range is worth discussing: which moves took it there?</p>
+    <div class="section-label label">Measures, turn by turn</div>${legend}<div class="card-grid">${cards}</div>${termLine}
+    <div class="section-label label">Events within ${d.turns} ${d.turns === 1 ? "turn" : "turns"}</div>
+    <table class="plain"><thead><tr><th>Event</th><th class="num">Share of simulated runs</th><th>This game</th></tr></thead><tbody>${evRows}</tbody></table>
+    <div class="section-label label">What if?</div><p class="hint">Replay the game from any turn, with the same events and options, and choose differently: <button class="linkish" id="debrief-replay">Facilitator tools → Replay</button></p>`;
+}
+async function loadDebrief(batch) {
+  S.debriefLoading = true;
+  try {
+    S.debrief = await api(`/api/debrief?run=${encodeURIComponent(S.run)}${batch ? "&batch=" + encodeURIComponent(batch) : ""}`);
+  } catch (e) { showError(e.message); S.debrief = { run_dir: S.run, turns: S.game.completed_turns || 0, runs: 0, metrics: [], events: [], sets: [], terminations: {} }; }
+  S.debriefLoading = false;
+  if (S.tab === "debrief") { keepScroll(render); const b = $("debrief-replay"); if (b) b.onclick = () => openFac("replay"); }
+}
+function bandChart(m, w, h) {
+  const bands = m.bands.filter((b) => b.n);
+  const slots = Math.max(1, m.game.length - 1);
+  // Zoom to the data (with some air), so the spread is readable; never
+  // beyond the measure's own range.
+  const seen = m.game.concat(bands.flatMap((b) => [b.p10, b.p90]));
+  const span = (m.max - m.min) || 1;
+  let lo = Math.min(...seen), hi = Math.max(...seen);
+  const pad = Math.max((hi - lo) * 0.15, span * 0.05);
+  lo = Math.max(m.min, lo - pad); hi = Math.min(m.max, hi + pad);
+  if (hi <= lo) hi = lo + 1;
+  const x = (t) => (t / slots) * w;
+  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 6);
+  const area = (a, b) => bands.map((d) => `${x(d.turn).toFixed(1)},${y(d[a]).toFixed(1)}`).join(" ") + " " + bands.slice().reverse().map((d) => `${x(d.turn).toFixed(1)},${y(d[b]).toFixed(1)}`).join(" ");
+  const med = bands.map((d) => `${x(d.turn).toFixed(1)},${y(d.p50).toFixed(1)}`).join(" ");
+  const game = m.game.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const dots = m.game.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" fill="#e3a83c"/>`).join("");
+  return `<svg width="${w}" height="${h}" viewBox="-3 0 ${w + 6} ${h}" preserveAspectRatio="none" style="display:block;margin-top:6px">
+    <line x1="0" x2="${w}" y1="${h - 1}" y2="${h - 1}" stroke="#252d3a"/>
+    ${bands.length > 1 ? `<polygon points="${area("p90", "p10")}" fill="rgba(95,183,168,.16)"/><polygon points="${area("p75", "p25")}" fill="rgba(95,183,168,.34)"/><polyline points="${med}" fill="none" stroke="#5fb7a8" stroke-width="1.2" stroke-dasharray="3 3"/>` : ""}
+    <polyline points="${game}" fill="none" stroke="#e3a83c" stroke-width="1.8"/>${dots}</svg>
+    <div class="hint" style="font:11px var(--mono);display:flex;justify-content:space-between;margin-top:2px"><span>${fmt(lo, m)}–${fmt(hi, m)} shown</span><span>start → turn ${slots}</span></div>`;
+}
+
+/* ---------- Facilitator tools ---------- */
+const F = { section: "event", data: null, pick: null, mode: "listed", query: "" };
+$("fac-btn").onclick = () => openFac();
+$("fac-close").onclick = () => $("fac").classList.add("hidden");
+async function openFac(section) {
+  if (section) F.section = section;
+  F.pick = null; F.query = "";
+  $("fac").classList.remove("hidden");
+  $("fac-body").innerHTML = '<p class="hint">Loading…</p>';
+  try { F.data = await api("/api/game-events?run=" + encodeURIComponent(S.run)); }
+  catch (e) { $("fac-body").innerHTML = `<div class="banner">${esc(e.message)}</div>`; return; }
+  renderFac();
+}
+function renderFac() {
+  const d = F.data, g = S.game;
+  const pending = d.pending_turn, done = d.completed_turns;
+  $("fac-title").textContent = g.scenario_name + (pending ? ` · turn ${pending} of ${g.max_turns}` : "");
+  const segs = [["event", "Add an event"], ["options", "Rewrite options"], ["undo", "Undo a turn"], ["replay", "Replay from a turn"]];
+  let html = `<div class="seg" style="margin-top:16px">${segs.map(([k, l]) => `<button data-sec="${k}" class="${F.section === k ? "on" : ""}">${l}</button>`).join("")}</div>`;
+  if (F.section === "event") html += facEventHtml(d);
+  else if (F.section === "options") html += facOptionsHtml(d);
+  else if (F.section === "undo") html += facUndoHtml(d);
+  else html += facReplayHtml(d);
+  html += `<p class="hint" style="margin-top:22px">More tools – scenario inspector, dry runs, game archive and batches – are on the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`;
+  $("fac-body").innerHTML = html;
+  bindFac();
+}
+function facTurnChoices(d) {
+  const out = [];
+  const first = d.pending_turn || (d.completed_turns + 1);
+  for (let t = first; t <= d.max_turns; t++) out.push(t);
+  return out;
+}
+function facEventHtml(d) {
+  const turns = facTurnChoices(d);
+  if (!turns.length) return `<div class="fac-section"><p class="hint">The game is over: there is no turn left to add an event to.</p></div>`;
+  const q = F.query.toLowerCase();
+  const list = d.events.filter((e) => !q || (e.title + " " + e.card).toLowerCase().includes(q)).map((e) =>
+    `<div class="pick ${F.pick === e.id ? "selected" : ""}" data-ev="${esc(e.id)}"><span class="radio"></span><span><b>${esc(e.title)}</b> ${e.happened ? '<span class="badge">Has happened</span>' : ""}${e.can_repeat ? "" : ' <span class="badge">Once only</span>'}<p>${esc(e.card.length > 240 ? e.card.slice(0, 240) + "…" : e.card)}</p></span></div>`).join("");
+  const current = (d.current || []).map((e) => `<div class="list-line"><span style="flex:1"><b>${esc(e.title)}</b></span>${e.injected ? `<span class="badge accent">Added by you</span><button class="btn-ghost btn-small" data-takeback="${esc(e.id)}" data-turn="${d.pending_turn}">Take back</button>` : '<span class="badge">Rolled</span>'}</div>`).join("");
+  const queued = Object.entries(d.queue || {}).flatMap(([t, evs]) => evs.map((e) => `<div class="list-line"><span class="badge">Turn ${t}</span><span style="flex:1"><b>${esc(e.title)}</b></span><button class="btn-ghost btn-small" data-takeback="${esc(e.id)}" data-turn="${t}">Take back</button></div>`)).join("");
+  const whenOpts = turns.map((t) => `<option value="${t}">${t === d.pending_turn ? `This turn (${t}) – the teams have not decided yet` : `Turn ${t}${t === (d.pending_turn || 0) + 1 ? " – the next one" : ""}`}</option>`).join("");
+  return `<div class="fac-section"><h3>Add an event</h3><p class="hint" style="margin:0">The event reaches the teams' briefing and the Game Master like any other event of the turn. Players see it as ordinary news.</p>
+    <div class="row"><label class="field"><span class="label">When</span><select id="fac-when">${whenOpts}</select></label></div>
+    <div class="seg" style="margin-top:14px"><button data-mode="listed" class="${F.mode === "listed" ? "on" : ""}">From the scenario</button><button data-mode="new" class="${F.mode === "new" ? "on" : ""}">Write a new one</button></div>
+    ${F.mode === "listed" ? `<label class="field"><input id="fac-q" placeholder="Search events…" value="${esc(F.query)}"></label><div class="pick-list" id="fac-list">${list || '<p class="hint">No event matches.</p>'}</div>`
+      : `<label class="field"><span class="label">Headline</span><input id="fac-title-in" placeholder="e.g. A frontier model is found copying itself to outside servers"></label>
+         <label class="field"><span class="label">What happens</span><textarea id="fac-desc" placeholder="Describe the event as the Game Master should apply it: what happened, who knows, what it puts at stake."></textarea></label>`}
+    <label class="toggle" id="fac-rewrite-wrap"><input type="checkbox" id="fac-rewrite" checked><span class="box"></span><span><b>Rewrite the teams' options so they can respond</b><span class="hint">Only for this turn. Takes about a minute; choices already made on the teams' tabs are cleared.</span></span></label>
+    <div class="actions-row" style="margin-top:16px"><button class="btn-primary" id="fac-add">Add the event</button></div>
+    ${current ? `<div class="fac-section"><h3>Events this turn</h3>${current}</div>` : ""}
+    ${queued ? `<div class="fac-section"><h3>Waiting for a later turn</h3>${queued}</div>` : ""}</div>`;
+}
+function facOptionsHtml(d) {
+  if (!d.pending_turn) return `<div class="fac-section"><p class="hint">No turn is waiting for the teams' choices.</p></div>`;
+  const teams = (S.game.human_actors || []);
+  return `<div class="fac-section"><h3>Rewrite the options of turn ${d.pending_turn}</h3><p class="hint" style="margin:0">A fresh draw of options with the same events and settings, for example when options are too similar or miss an obvious move. Choices already made for the rewritten teams are cleared.</p>
+    <div class="row"><label class="field"><span class="label">For</span><select id="fac-team"><option value="">Every team</option>${teams.map((id) => `<option value="${esc(id)}">${esc(actorName(id))}</option>`).join("")}</select></label></div>
+    <div class="actions-row" style="margin-top:16px"><button class="btn-primary" id="fac-rewrite-go">Rewrite options</button></div></div>`;
+}
+function facUndoHtml(d) {
+  if (!d.completed_turns) return `<div class="fac-section"><p class="hint">No turn has been resolved yet.</p></div>`;
+  const n = d.completed_turns;
+  return `<div class="fac-section"><h3>Undo turn ${n} (${esc(periodOf(n))})</h3><p class="hint" style="margin:0">The turn goes back to waiting for the teams' choices, with the same events and options${d.pending_turn ? `; the prepared briefing for turn ${d.pending_turn} is removed` : ""}. Use it when a move was entered wrongly. The removed files are kept in the game's <code>undone/</code> folder; the cost of the calls stays.</p>
+    <div class="actions-row" style="margin-top:16px"><button class="btn-ghost btn-danger" id="fac-undo-go">Undo turn ${n}</button></div></div>`;
+}
+function facReplayHtml(d) {
+  const last = d.pending_turn || d.completed_turns;
+  if (!last) return `<div class="fac-section"><p class="hint">Nothing to replay yet.</p></div>`;
+  const opts = []; for (let t = 1; t <= last; t++) opts.push(`<option value="${t}" ${t === Math.max(1, d.completed_turns) ? "selected" : ""}>Turn ${t} · ${esc(periodOf(t))}</option>`);
+  return `<div class="fac-section"><h3>Replay from a turn</h3><p class="hint" style="margin:0">Starts a copy of this game at the chosen turn, with the same events and options, so the room can choose differently and compare where it leads. This game stays as it is.</p>
+    <div class="row"><label class="field"><span class="label">From</span><select id="fac-from">${opts.join("")}</select></label><label class="field"><span class="label">Name (optional)</span><input id="fac-label" placeholder="e.g. What if China signs"></label></div>
+    <div class="actions-row" style="margin-top:16px"><button class="btn-primary" id="fac-replay-go">Start the replay</button></div></div>`;
+}
+function bindFac() {
+  document.querySelectorAll("#fac [data-sec]").forEach((b) => b.onclick = () => { F.section = b.dataset.sec; renderFac(); });
+  document.querySelectorAll("#fac [data-mode]").forEach((b) => b.onclick = () => { F.mode = b.dataset.mode; renderFac(); });
+  document.querySelectorAll("#fac [data-ev]").forEach((b) => b.onclick = () => { F.pick = b.dataset.ev; document.querySelectorAll("#fac [data-ev]").forEach((x) => x.classList.toggle("selected", x === b)); });
+  const q = $("fac-q");
+  if (q) q.oninput = () => { F.query = q.value; const pos = q.selectionStart; renderFac(); const n = $("fac-q"); n.focus(); n.setSelectionRange(pos, pos); };
+  const when = $("fac-when");
+  const syncRewrite = () => { const w = $("fac-rewrite-wrap"); if (w && when) w.classList.toggle("hidden", +when.value !== F.data.pending_turn); };
+  if (when) { when.onchange = syncRewrite; syncRewrite(); }
+  const add = $("fac-add");
+  if (add) add.onclick = facAdd;
+  document.querySelectorAll("#fac [data-takeback]").forEach((b) => b.onclick = () => facTakeBack(b.dataset.takeback, +b.dataset.turn));
+  const rw = $("fac-rewrite-go");
+  if (rw) rw.onclick = facRewrite;
+  const un = $("fac-undo-go");
+  if (un) un.onclick = facUndo;
+  const rp = $("fac-replay-go");
+  if (rp) rp.onclick = facReplay;
+}
+function clearPicks(turn, actors) {
+  const key = "picks:" + S.run + ":" + turn;
+  if (!actors) { sessionStorage.removeItem(key); return; }
+  try { const saved = JSON.parse(sessionStorage.getItem(key) || "{}"); for (const a of actors) delete saved[a]; sessionStorage.setItem(key, JSON.stringify(saved)); } catch (e) { sessionStorage.removeItem(key); }
+}
+async function facJob(path, body, title, text, after) {
+  $("fac").classList.add("hidden");
+  clearError();
+  try {
+    const { job } = await api(path, body);
+    const res = await waitJob(job, "Facilitator", title, text, null);
+    if (after) after(res);
+    await refreshGame();
+  } catch (e) { showError(e.message); }
+}
+async function facAdd() {
+  const turn = +$("fac-when").value;
+  const rewrite = turn === F.data.pending_turn && $("fac-rewrite").checked;
+  const body = { run: S.run, turn, rewrite_options: rewrite };
+  if (F.mode === "listed") {
+    if (!F.pick) { alert("Choose an event first."); return; }
+    body.event_id = F.pick;
+  } else {
+    body.title = ($("fac-title-in").value || "").trim(); body.description = ($("fac-desc").value || "").trim();
+    if (!body.title || !body.description) { alert("Write a headline and what happens."); return; }
+  }
+  const now = turn === F.data.pending_turn;
+  await facJob("/api/inject", body, now ? "Adding the event" : "Queueing the event",
+    now ? (rewrite ? "The model writes the news and new options for every team. About a minute." : "The model writes the news for the briefing.") : `It joins turn ${turn}'s events when they are rolled.`,
+    () => { if (rewrite) clearPicks(turn); });
+}
+async function facTakeBack(id, turn) {
+  const now = turn === F.data.pending_turn;
+  const rewrite = now && confirm("Rewrite the teams' options without this event? (Cancel keeps the current options.)");
+  await facJob("/api/inject/remove", { run: S.run, turn, event_id: id, rewrite_options: rewrite }, "Taking the event back", "Updating the briefing.",
+    () => { if (rewrite) clearPicks(turn); });
+}
+async function facRewrite() {
+  const team = $("fac-team").value;
+  const turn = F.data.pending_turn;
+  await facJob("/api/rewrite-options", { run: S.run, turn, actors: team ? [team] : null }, "Rewriting options",
+    team ? `New options for ${actorName(team)}.` : "New options for every team. About a minute.", () => clearPicks(turn, team ? [team] : null));
+}
+async function facUndo() {
+  const n = F.data.completed_turns;
+  if (!confirm(`Undo turn ${n}? The teams choose again for ${periodOf(n)}.`)) return;
+  $("fac").classList.add("hidden");
+  try {
+    await api("/api/undo", { run: S.run });
+    clearPicks(n + 1);
+    S.debrief = null;
+    await refreshGame();
+  } catch (e) { showError(e.message); }
+}
+async function facReplay() {
+  const turn = +$("fac-from").value;
+  const label = ($("fac-label").value || "").trim();
+  $("fac").classList.add("hidden");
+  try {
+    const res = await api("/api/branch", { run: S.run, turn, label: label || null });
+    if (revealed()) localStorage.setItem("reveal:" + res.run_dir, "1");
+    await openGame(res.run_dir);
+  } catch (e) { showError(e.message); }
+}
+
 /* ---------- Metrics ---------- */
 function isFlag(m) { return m.unit === "flag" && m.min === 0 && m.max === 1; }
 function fmt(v, m) {
@@ -1166,7 +1447,8 @@ function renderMetrics() {
 $("home").onclick = () => loadSetup();
 (function boot() {
   const m = location.hash.match(/run=([^&]+)/);
-  if (m) openGame(decodeURIComponent(m[1])); else loadSetup();
+  const t = location.hash.match(/tab=([^&]+)/);
+  if (m) openGame(decodeURIComponent(m[1]), t ? decodeURIComponent(t[1]) : null); else loadSetup();
 })();
 </script>
 </body>

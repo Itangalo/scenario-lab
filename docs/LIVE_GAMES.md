@@ -37,16 +37,35 @@ Sheets print in black on white whatever the screen looks like. Collect the teams
 
 The server binds localhost only, needs no new dependencies and writes exactly the same `turn-NN/live/` files as the CLI below, so one game can mix the two.
 
+### Facilitator tools and the workshop desk (ECHO 2026-12-08)
+
+During a game, the **Facilitator** button in the top bar opens four tools:
+
+- **Add an event.** Pick one of the scenario's events (searchable, with its card text and whether it has already happened) or write a new one with a headline and what happens. Added to the turn the teams are deciding on, it joins the turn's events at once: the news is written again and, by default, every team's options are rewritten so they can respond (choices already made are cleared). Added to a later turn, it waits in the game's queue (`live-injects.json`) and joins that turn's events when they are rolled. Players see an added event as ordinary news; the Game Master gets it with the turn's other events. Events you added can be taken back.
+- **Rewrite options.** A fresh draw of options for every team or one team, with the same events and settings – for options that are too similar or miss an obvious move.
+- **Undo a turn.** The last resolved turn goes back to waiting for the teams' choices, with the same events and options; the next turn's prepared briefing is removed. For a move entered wrongly. Nothing is deleted: the removed files move to `undone/<time>/` in the game folder, events you had added to the removed turn go back into the queue, and the cost of the calls stays in `costs.json`.
+- **Replay from a turn.** A copy of the game from the start of any turn, with the same events and options, so the room can choose differently and compare where it leads. The original game is not touched; the copy is labelled "Replay of … from turn N".
+
+After a resolved turn, the tab **Compared with simulations** sets the game against the scenario's simulated runs: for every measure the game's path over the spread of the simulated runs turn by turn (8 of 10 runs, the middle half, the median) and where the game ends among them; for every event how often it happened in the simulated runs and whether it happened in the game; and how often the runs ended early. A selector limits the comparison to one batch folder – worth doing when a scenario holds counterfactual or model-swap batches, which "all simulated runs" mixes in.
+
+The **workshop desk** at `/admin` (linked in the footer and the facilitator panel) has three views per scenario:
+
+- **Scenarios** – the inspector: description, health (validation errors and warnings, model warnings), a cost estimate per simulated run, the research question, actors, measures with their reference points, every event with its probability, condition and card text (the events the facilitator can add), live and counterfactual variants, workshop and engine settings, and the models. Live-ready scenarios also get the **dry run**: tick the actors your teams will play, and stand-in players pick a random option for each of them every turn while the model plays the rest. It plays the whole game (or a set number of turns) and reports model time per turn and the real cost, and leaves an ordinary live game, marked as a dry run, to read and print.
+- **Games** – every live game of the scenario, with dry runs and replays marked. Name a game, open it, open its debrief, or archive it. Archived games disappear from the player view's list; their files stay in `runs/`.
+- **Batches** – the scenario's simulated runs grouped by `runs/` folder, with runs completed, cost and dates. A new batch runs `batch-run --repeat N --output-subdir batch-<name>` in the background; above $1 of estimated cost it asks for confirmation first. A batch started from the page shows its status and the end of its log, and can be stopped (finished runs stay; others can be resumed with `batch-resume`). Batches started from the page are tracked only while the server runs.
+
 ### How the web UI is built
 
 Server and page:
 
 - `scenario_lab/facilitator.py` – stdlib `HTTPServer` on localhost (`--host`, `--port`, `--scenarios`), entry point `scenario-lab-facilitate`. A thin layer over `live.py` (`run_menu_turn`, `run_resolve_turn`, `read_menus`): no rule or prompt logic. Model calls run as background jobs (`submit_job`, polled via `/api/job`); one lock per run and turn stops double submits. `LLM_CLIENT` is the test seam (tests set a `MockLLMClient`).
-- `scenario_lab/player_page.py` – the whole page as one string, `PLAYER_HTML` (HTML, CSS, vanilla JS; no build step, no external assets). Served at `/` and `/play`.
+- `scenario_lab/player_page.py` – the whole page as one string, `PLAYER_HTML` (HTML, CSS, vanilla JS; no build step, no external assets). Served at `/` and `/play`. Its stylesheet is `BASE_CSS`, shared with the workshop desk.
+- (ECHO 2026-12-08) `scenario_lab/admin_page.py` – the workshop desk, `ADMIN_HTML`, served at `/admin`.
+- (ECHO 2026-12-08) `scenario_lab/admin.py` – the facilitator and admin tools behind both pages: inspector, events added to a game, undo, replay, dry run, debrief, archive metadata and batch processes. Orchestration only, like the rest of the web layer. Labels, the archive flag, dry-run timings and replay origin live in a sidecar `run-meta.json` in the run folder, so the engine's own records stay untouched. In `live.py`, `ensure_turn_events` takes queued events, `regenerate_menus` rewrites a pending turn's options with its recorded settings, and `rewrite_briefing` rewrites the sheets without a model call.
 - `scenario_lab/event_flavour.py` – in-world news per event: one call to the scenario's `summary` model per turn, saved as `turn-NN/live/event-texts.json`. `card_text()` strips Game Master instructions from event descriptions for the card backs.
 - `scenario_lab/opening_translation.py` – when a game has `output_language`, translates the opening narrative in `turn-01/live/briefing.md` once (marker `opening-translation.json`). Display only; the run's world state keeps the original.
 
-JSON API (all paths are absolute run or scenario paths; localhost only, no auth – do not expose it publicly without adding auth and restricting paths to the scenarios folder):
+JSON API (all paths are absolute run or scenario paths; localhost only, no auth – do not expose it publicly without adding auth. The facilitator and admin endpoints below the first table refuse paths outside the scenarios folder; the original player endpoints do not check yet):
 
 | Endpoint | What it does |
 | --- | --- |
@@ -62,6 +81,27 @@ JSON API (all paths are absolute run or scenario paths; localhost only, no auth 
 | `POST /api/resolve` | Resolve a turn (`run`, `turn`, `picks` {actor: spec}) |
 | `POST /api/event-texts` | Write missing news texts (and turn-1 translation) for an older game |
 
+(ECHO 2026-12-08) Facilitator and admin endpoints (`admin.py`):
+
+| Endpoint | What it does |
+| --- | --- |
+| `GET /admin` | The workshop desk |
+| `GET /api/admin/scenarios` | Every scenario under the scenarios folder, live-ready or not |
+| `GET /api/admin/scenario?path=` | Inspector data: `describe` overview plus names, card texts, variants, validation, model warnings, run counts |
+| `GET /api/estimate?target=&turns=` | Cost estimate of one simulated run |
+| `GET /api/game-events?run=` | The scenario's events, the pending turn's events and the inject queue |
+| `GET /api/debrief?run=&batch=` | The game against simulated runs: bands per measure and turn, event shares, early endings |
+| `GET /api/archive?scenario=` | Live games with metadata, and batch folders with progress and cost |
+| `POST /api/inject` | Add an event (`run`, `turn`, `event_id` or `title` + `description`, `rewrite_options`); job |
+| `POST /api/inject/remove` | Take back an added event (`run`, `turn`, `event_id`, `rewrite_options`); job |
+| `POST /api/rewrite-options` | New options for the pending turn (`run`, `turn`, `actors` or null for all); job |
+| `POST /api/undo` | Reopen the last resolved turn (`run`) |
+| `POST /api/branch` | Replay copy from a turn (`run`, `turn`, `label`) |
+| `POST /api/dry-run` | Dry run (`target`, `human_actors`, `max_options`, `strategy`, `turns`, `overrides`); job |
+| `POST /api/run-meta` | Set a game's `label` and `archived` flag |
+| `POST /api/batch/start` | Start a batch (`target`, `repeat`, `name`, `turns`, `concurrency`, `confirm`); returns `needs_confirm` above $1 |
+| `POST /api/batch/stop` | Stop a batch started from the page (`id`) |
+
 Behaviour worth knowing:
 
 - Progress: the engine reports progress with `print()`. `_JobStdout` copies those lines into the running job's log; the page maps them to plain text (`PROGRESS` in the page) and to the step row (`resolveSteps`, `prepareSteps`).
@@ -70,7 +110,8 @@ Behaviour worth knowing:
 - `parse_actions()` turns each actor's `2-actors/<id>.md` into headline plus text for the outcome and recap; it handles `###` headings (human picks), `**Bold:**` items, numbered lists and plain paragraphs.
 - Model-played actors resolve in parallel in `run_resolve_turn` (as in `Orchestrator._run_actors_step`); `workshop.actor_actions` caps their actions via the actor prompt.
 - Settings chosen at game start (`max_options`, `strategy`, `output_language`) are recorded in each turn's `menu.json` and reapplied by the chained menus, the news texts and the translation – not in the run's `config.json`.
-- Tests: `tests/test_facilitator.py` (server, helpers, parsing, translation, news) with the copied `scenarios/live-toy-example` fixture.
+- Tests: `tests/test_facilitator.py` (server, helpers, parsing, translation, news) and `tests/test_admin.py` (facilitator and admin tools) with the copied `scenarios/live-toy-example` fixture.
+- (ECHO 2026-12-08) Locks: the facilitator tools take the game's own lock (`prepare:<run>`), and a resolve takes it too, so an undo or an added event can never run alongside a resolve.
 
 Not built yet (ideas from use): team devices on a local router with per-team links and server-side picks; a compact team sheet and copies per team for printing; translating the interface's own labels, metric names and event-card backs.
 

@@ -72,18 +72,27 @@ def list_scenarios(root: Optional[Path] = None) -> list[dict[str, str]]:
 
 
 def list_runs(scenario_path: str) -> list[dict[str, Any]]:
-    """Existing live games for a scenario, newest first."""
+    """Existing live games for a scenario, newest first; archived ones left out."""
+    from .admin import read_meta
+
     runs = find_live_runs(Path(scenario_path))
-    return [
-        {
-            "run_dir": str(r.run_dir),
-            "name": r.run_dir.name,
-            "completed_turns": r.completed_turns,
-            "pending_turn": r.pending_turn,
-            **_run_end_state(r.run_dir, r.completed_turns),
-        }
-        for r in runs
-    ]
+    out = []
+    for r in runs:
+        meta = read_meta(r.run_dir)
+        if meta.get("archived"):
+            continue
+        out.append(
+            {
+                "run_dir": str(r.run_dir),
+                "name": r.run_dir.name,
+                "label": str(meta.get("label") or ""),
+                "dry_run": bool(meta.get("dry_run")),
+                "completed_turns": r.completed_turns,
+                "pending_turn": r.pending_turn,
+                **_run_end_state(r.run_dir, r.completed_turns),
+            }
+        )
+    return out
 
 
 def _run_end_state(run_dir: Path, done: Optional[int]) -> dict[str, Any]:
@@ -136,7 +145,14 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "periods": _turn_periods(scenario, scenario.config.max_turns),
         "turn_unit": turn_unit(str(scenario.config.time_scale or "")),
         "actor_actions": scenario.config.workshop.actor_actions,
+        "meta": _meta(run_path),
     }
+
+
+def _meta(run_path: Path) -> dict[str, Any]:
+    from .admin import read_meta
+
+    return read_meta(run_path)
 
 
 def turn_unit(time_scale: str) -> str:
@@ -868,6 +884,12 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "Unknown job id."}, status=404)
                 else:
                     self._send_json(job)
+            elif parsed.path in ("/admin", "/admin/"):
+                from .admin_page import ADMIN_HTML
+
+                self._send_html(ADMIN_HTML)
+            elif parsed.path.startswith("/api/admin/") or parsed.path in ADMIN_GET:
+                self._send_json(self._admin_get(parsed.path, arg))
             elif parsed.path == "/api/hygiene":
                 self._send_json(
                     {"warnings": model_warnings(_require(arg("scenario"), "scenario"))}
@@ -942,10 +964,142 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                     lambda log: _locked_resolve(f"resolve:{r}:{t}", r, t, p, model, log),
                 )
                 self._send_json({"job": job_id})
+            elif parsed.path in ADMIN_POST:
+                self._send_json(self._admin_post(parsed.path, body))
             else:
                 self._send_json({"error": "Not found."}, status=404)
+        except LiveError as e:
+            self._send_json({"error": str(e)}, status=400)
         except (ValueError, TypeError) as e:
             self._send_json({"error": f"Bad request: {e}"}, status=400)
+
+    # -- Facilitator and admin tools (see admin.py) ---------------------------
+
+    def _root(self) -> Path:
+        return Path(self.server.scenarios_dir)  # type: ignore[attr-defined]
+
+    def _path(self, value: Any, name: str) -> str:
+        """A path parameter, required and inside the scenarios folder."""
+        from .admin import within
+
+        if not value or not isinstance(value, str):
+            raise LiveError(f"Missing '{name}'.")
+        return str(within(self._root(), value))
+
+    def _admin_get(self, path: str, arg: Callable[[str], Optional[str]]) -> Any:
+        from . import admin
+
+        if path == "/api/admin/scenarios":
+            return {"scenarios": admin.list_all_scenarios(self._root())}
+        if path == "/api/admin/scenario":
+            return admin.inspect_scenario(self._path(arg("path"), "path"))
+        if path == "/api/estimate":
+            turns = arg("turns")
+            return admin.estimate_target(self._path(arg("target"), "target"), int(turns) if turns else None)
+        if path == "/api/game-events":
+            return admin.game_events(self._path(arg("run"), "run"))
+        if path == "/api/debrief":
+            return admin.debrief(self._path(arg("run"), "run"), batch=arg("batch") or None)
+        if path == "/api/archive":
+            return admin.archive_listing(self._path(arg("scenario"), "scenario"))
+        raise LiveError("Not found.")
+
+    def _admin_post(self, path: str, body: dict[str, Any]) -> Any:
+        from . import admin
+
+        if path == "/api/run-meta":
+            archived = body.get("archived")
+            return admin.set_run_meta(
+                self._path(body.get("run"), "run"),
+                label=body.get("label") if isinstance(body.get("label"), str) else None,
+                archived=bool(archived) if archived is not None else None,
+            )
+        if path == "/api/undo":
+            run = self._path(body.get("run"), "run")
+            lock = _run_lock(f"prepare:{run}")
+            if not lock.acquire(blocking=False):
+                raise LiveError("An action for this game is already running – wait for it.")
+            try:
+                return admin.undo_last_turn(run)
+            finally:
+                lock.release()
+        if path == "/api/branch":
+            return admin.branch_game(
+                self._path(body.get("run"), "run"), int(body.get("turn") or 0),
+                label=body.get("label") or None,
+            )
+        if path == "/api/batch/start":
+            return admin.start_batch(
+                self._path(body.get("target"), "target"),
+                repeat=int(body.get("repeat") or 0),
+                name=str(body.get("name") or ""),
+                turns=int(body["turns"]) if body.get("turns") else None,
+                concurrency=int(body.get("concurrency") or 4),
+                confirm=bool(body.get("confirm")),
+            )
+        if path == "/api/batch/stop":
+            return admin.stop_batch(str(body.get("id") or ""))
+        # Model calls: background jobs, one action per game at a time.
+        if path == "/api/inject":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            params = dict(
+                event_id=body.get("event_id") or None,
+                title=body.get("title") or None,
+                description=body.get("description") or None,
+                rewrite_options=bool(body.get("rewrite_options", True)),
+            )
+            return {"job": _game_job("inject", run, lambda log: admin.add_event(run, turn, llm_client=LLM_CLIENT, log=log, **params))}
+        if path == "/api/inject/remove":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            event_id = str(body.get("event_id") or "")
+            rewrite = bool(body.get("rewrite_options", True))
+            return {"job": _game_job("inject", run, lambda log: admin.remove_event(run, turn, event_id, rewrite_options=rewrite, llm_client=LLM_CLIENT, log=log))}
+        if path == "/api/rewrite-options":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            actors = body.get("actors") or None
+            if actors is not None and not isinstance(actors, list):
+                raise LiveError("'actors' must be a list.")
+            return {"job": _game_job("rewrite", run, lambda log: admin.rewrite_options(run, turn, actors=actors, llm_client=LLM_CLIENT, log=log))}
+        if path == "/api/dry-run":
+            target = self._path(body.get("target"), "target")
+            humans = body.get("human_actors")
+            if not isinstance(humans, list):
+                raise LiveError("'human_actors' must be a list.")
+            llm_actors_for(target, humans)  # validates before the job starts
+            params = dict(
+                human_actors=[str(h) for h in humans],
+                max_options=int(body.get("max_options") or 6),
+                strategy=str(body.get("strategy") or "direct"),
+                overrides=body.get("overrides") or None,
+                turns=int(body["turns"]) if body.get("turns") else None,
+            )
+            return {"job": submit_job("dry-run", lambda log: admin.dry_run(target, log=log, **params))}
+        raise LiveError("Not found.")
+
+
+ADMIN_GET = {"/api/estimate", "/api/game-events", "/api/debrief", "/api/archive"}
+ADMIN_POST = {
+    "/api/run-meta", "/api/undo", "/api/branch", "/api/batch/start", "/api/batch/stop",
+    "/api/inject", "/api/inject/remove", "/api/rewrite-options", "/api/dry-run",
+}
+
+
+def _game_job(kind: str, run: str, fn: Callable[[Callable[[str], None]], dict[str, Any]]) -> str:
+    """A background job holding the game's lock, like prepare does."""
+
+    def work(log: Callable[[str], None]) -> dict[str, Any]:
+        lock = _run_lock(f"prepare:{run}")
+        if not lock.acquire(blocking=False):
+            raise LiveError("An action for this game is already running – wait for it.")
+        try:
+            return fn(log)
+        finally:
+            lock.release()
+
+    return submit_job(kind, work)
 
 
 def _require(value: Optional[str], name: str) -> str:
@@ -975,9 +1129,16 @@ def _locked_resolve(
     lock = _run_lock(lock_key)
     if not lock.acquire(blocking=False):
         raise LiveError("An action for this turn is already running – wait for it.")
+    # Facilitator tools (undo, events, rewritten options) hold the game's own
+    # lock; a resolve must not run alongside them.
+    game_lock = _run_lock(f"prepare:{run}")
+    if not game_lock.acquire(blocking=False):
+        lock.release()
+        raise LiveError("An action for this game is already running – wait for it.")
     try:
         return resolve_turn(run, turn, picks, model=model, log=log)
     finally:
+        game_lock.release()
         lock.release()
 
 
