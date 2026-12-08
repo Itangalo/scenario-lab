@@ -769,12 +769,75 @@ def _group_of(run: Path, scenario_dir: Path) -> str:
     return run.parent.name if run.parent != scenario_dir / "runs" else "(no folder)"
 
 
-def list_comparison_sets(scenario_dir: Path) -> list[dict[str, Any]]:
-    counts: dict[str, int] = {}
+def _version_of(config: dict[str, Any], scenario_dir: Path) -> str:
+    """A run's scenario version, relative to the scenario directory.
+
+    ``scenario.yaml`` for the base, ``variants/<file>`` for a counterfactual,
+    ``live/<file>`` for a live variant. Falls back to the file name when the
+    recorded path lies elsewhere (a run moved between machines).
+    """
+    source = str(config.get("scenario_source") or "")
+    if not source:
+        return "scenario.yaml"
+    path = Path(source)
+    if path.is_dir():
+        return "scenario.yaml"
+    try:
+        return str(path.resolve().relative_to(scenario_dir.resolve()))
+    except (ValueError, OSError):
+        return path.name
+
+
+def _base_version(version: str, scenario_dir: Path) -> str:
+    """The version a live variant plays: its ``base:``, else itself.
+
+    A live variant changes only wording and pacing for the room, so the
+    simulated runs worth comparing with are those of the version it builds on.
+    """
+    if not version.startswith("live/"):
+        return version
+    data = _read_yaml_dict(scenario_dir / version)
+    base = data.get("base")
+    if not isinstance(base, str):
+        return "scenario.yaml"
+    try:
+        return str((scenario_dir / version).parent.joinpath(base).resolve().relative_to(scenario_dir.resolve()))
+    except (ValueError, OSError):
+        return "scenario.yaml"
+
+
+def _actor_model(config: dict[str, Any]) -> str:
+    llm = config.get("llm")
+    return str(llm.get("actors") or "") if isinstance(llm, dict) else ""
+
+
+def _version_label(version: str, scenario_dir: Path) -> str:
+    if version == "scenario.yaml":
+        return "base scenario"
+    name = _read_yaml_dict(scenario_dir / version).get("name")
+    return f"{name} ({Path(version).name})" if name else version
+
+
+def comparison_sets(scenario_dir: Path) -> list[dict[str, Any]]:
+    """Simulated runs grouped by folder and scenario version.
+
+    One folder can hold several arms (``batch-v6`` holds base and Geneva
+    runs), so the folder alone is not a comparable set.
+    """
+    groups: dict[str, dict[str, Any]] = {}
     for run in _simulated_runs(scenario_dir):
-        group = _group_of(run, scenario_dir)
-        counts[group] = counts.get(group, 0) + 1
-    return [{"id": k, "runs": v} for k, v in sorted(counts.items())]
+        config = _read_json(run / "config.json") or {}
+        version = _version_of(config, scenario_dir)
+        folder = _group_of(run, scenario_dir)
+        key = f"{folder}|{version}"
+        entry = groups.setdefault(
+            key,
+            {"id": key, "folder": folder, "version": version,
+             "label": f"{folder} · {_version_label(version, scenario_dir)}", "runs": 0, "_runs": []},
+        )
+        entry["runs"] += 1
+        entry["_runs"].append((run, _actor_model(config)))
+    return [groups[k] for k in sorted(groups)]
 
 
 def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
@@ -783,8 +846,12 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
     For every measure: the game's path and the spread of the simulated runs
     turn by turn (10th–90th and 25th–75th percentiles, median), and where
     the game ends among them. For every event: how often it happened in the
-    simulated runs and whether it happened in the game. ``batch`` limits
-    the comparison to one runs/ subfolder.
+    simulated runs and whether it happened in the game.
+
+    ``batch`` picks the runs: empty for those of the same version as the
+    game (a live variant counts as its base) played with the same actor
+    model, ``"all"`` for every simulated run, or a set id from ``sets``
+    (``<folder>|<version>``).
     """
     from .ensemble import _read_triggered_events_by_turn
     from .facilitator import metric_history
@@ -793,10 +860,22 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
     scenario_dir = scenario_dir_of_run(run)
     history = metric_history(run_dir)
     game_turns = len(history["metrics"][0]["values"]) - 1 if history["metrics"] else 0
-    sims = _simulated_runs(scenario_dir)
-    sets = list_comparison_sets(scenario_dir)
-    if batch:
-        sims = [r for r in sims if _group_of(r, scenario_dir) == batch]
+    groups = comparison_sets(scenario_dir)
+    game_config = _read_json(run / "config.json") or {}
+    game_version = _base_version(_version_of(game_config, scenario_dir), scenario_dir)
+    game_model = _actor_model(game_config)
+    matching = [
+        r for g in groups if g["version"] == game_version for r, model in g["_runs"] if model == game_model
+    ]
+    if batch == "all":
+        sims = [r for g in groups for r, _ in g["_runs"]]
+    elif batch:
+        sims = [r for g in groups if g["id"] == batch for r, _ in g["_runs"]]
+    else:
+        sims = matching
+    sets = [{k: v for k, v in g.items() if k != "_runs"} for g in groups]
+    total = sum(g["runs"] for g in groups)
+    match_label = f"Same version and model as this game ({_version_label(game_version, scenario_dir)}, {game_model.split(':')[-1] or 'default model'})"
 
     per_run: list[dict[int, dict[str, float]]] = []
     terminations = 0
@@ -896,7 +975,9 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
         "run_dir": str(run),
         "turns": game_turns,
         "sets": sets,
-        "batch": batch,
+        "batch": batch or "",
+        "matching": {"label": match_label, "runs": len(matching)},
+        "total_runs": total,
         "runs": len(sims),
         "metrics": metrics_out,
         "events": events_out,

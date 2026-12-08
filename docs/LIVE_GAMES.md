@@ -46,7 +46,7 @@ During a game, the **Facilitator** button in the top bar opens four tools:
 - **Undo a turn.** The last resolved turn goes back to waiting for the teams' choices, with the same events and options; the next turn's prepared briefing is removed. For a move entered wrongly. Nothing is deleted: the removed files move to `undone/<time>/` in the game folder, events you had added to the removed turn go back into the queue, and the cost of the calls stays in `costs.json`.
 - **Replay from a turn.** A copy of the game from the start of any turn, with the same events and options, so the room can choose differently and compare where it leads. The original game is not touched; the copy is labelled "Replay of … from turn N".
 
-After a resolved turn, the tab **Compared with simulations** sets the game against the scenario's simulated runs: for every measure the game's path over the spread of the simulated runs turn by turn (8 of 10 runs, the middle half, the median) and where the game ends among them; for every event how often it happened in the simulated runs and whether it happened in the game; and how often the runs ended early. A selector limits the comparison to one batch folder – worth doing when a scenario holds counterfactual or model-swap batches, which "all simulated runs" mixes in.
+After a resolved turn, the tab **Compared with simulations** sets the game against the scenario's simulated runs: for every measure the game's path over the spread of the simulated runs turn by turn (8 of 10 runs, the middle half, the median) and where the game ends among them; for every event how often it happened in the simulated runs and whether it happened in the game; and how often the runs ended early. By default it compares with the runs of the same scenario version as the game (a live variant counts as the version it builds on) played with the same actor model, so counterfactual arms and model-swap batches stay out. A selector picks any folder and version instead (one folder can hold several arms), or all simulated runs. It cannot see rule changes between batches of the same version: when the scenario's files changed between batches, pick the batch played on the current rules.
 
 The **workshop desk** at `/admin` (linked in the footer and the facilitator panel) has three views per scenario:
 
@@ -65,7 +65,7 @@ Server and page:
 - `scenario_lab/event_flavour.py` – in-world news per event: one call to the scenario's `summary` model per turn, saved as `turn-NN/live/event-texts.json`. `card_text()` strips Game Master instructions from event descriptions for the card backs.
 - `scenario_lab/opening_translation.py` – when a game has `output_language`, translates the opening narrative in `turn-01/live/briefing.md` once (marker `opening-translation.json`). Display only; the run's world state keeps the original.
 
-JSON API (all paths are absolute run or scenario paths; localhost only, no auth – do not expose it publicly without adding auth. The facilitator and admin endpoints below the first table refuse paths outside the scenarios folder; the original player endpoints do not check yet):
+JSON API (all paths are absolute run or scenario paths; localhost only, no auth – do not expose it publicly without adding auth. Every endpoint refuses paths outside the scenarios folder):
 
 | Endpoint | What it does |
 | --- | --- |
@@ -90,7 +90,7 @@ JSON API (all paths are absolute run or scenario paths; localhost only, no auth 
 | `GET /api/admin/scenario?path=` | Inspector data: `describe` overview plus names, card texts, variants, validation, model warnings, run counts |
 | `GET /api/estimate?target=&turns=` | Cost estimate of one simulated run |
 | `GET /api/game-events?run=` | The scenario's events, the pending turn's events and the inject queue |
-| `GET /api/debrief?run=&batch=` | The game against simulated runs: bands per measure and turn, event shares, early endings |
+| `GET /api/debrief?run=&batch=` | The game against simulated runs: bands per measure and turn, event shares, early endings. `batch` empty = same version and actor model as the game, `all`, or a set id `<folder>\|<version>` |
 | `GET /api/archive?scenario=` | Live games with metadata, and batch folders with progress and cost |
 | `POST /api/inject` | Add an event (`run`, `turn`, `event_id` or `title` + `description`, `rewrite_options`); job |
 | `POST /api/inject/remove` | Take back an added event (`run`, `turn`, `event_id`, `rewrite_options`); job |

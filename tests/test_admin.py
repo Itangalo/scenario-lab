@@ -255,10 +255,17 @@ def test_dry_run_plays_the_whole_game(scenario_dir, monkeypatch):
 # --- debrief ----------------------------------------------------------------------------
 
 
-def _fake_sim(scenario_dir: Path, folder: str, name: str, values: list[float]) -> None:
+def _fake_sim(
+    scenario_dir: Path, folder: str, name: str, values: list[float],
+    version: str = "scenario.yaml", model: "str | None" = None,
+) -> None:
     run = scenario_dir / "runs" / folder / name
     (run / "turn-01").mkdir(parents=True)
-    (run / "config.json").write_text("{}")
+    if model is None:
+        live = next((scenario_dir / "runs").glob("live-*"))
+        model = json.loads((live / "config.json").read_text())["llm"]["actors"]
+    config = {"scenario_source": str(scenario_dir / version), "llm": {"actors": model}}
+    (run / "config.json").write_text(json.dumps(config))
     history = [
         {"turn": i + 1, "metrics": {"public_trust": v}} for i, v in enumerate(values)
     ]
@@ -271,16 +278,36 @@ def test_debrief_places_the_game_among_simulated_runs(scenario_dir, game):
     for i, v in enumerate([10, 20, 30, 40]):
         _fake_sim(scenario_dir, "batch-a", f"run-20260101-00000{i}", [v])
     _fake_sim(scenario_dir, "batch-b", "run-20260101-000009", [90])
+    # Not comparable by default: another version, and another model.
+    (scenario_dir / "variants").mkdir(exist_ok=True)
+    (scenario_dir / "variants" / "arm.yaml").write_text("base: ../scenario.yaml\nname: Arm\n")
+    _fake_sim(scenario_dir, "batch-b", "run-20260101-000010", [5], version="variants/arm.yaml")
+    _fake_sim(scenario_dir, "batch-c", "run-20260101-000011", [5], model="other:model")
     report = admin.debrief(game)
-    assert report["runs"] == 5
+    assert report["runs"] == 5 and report["total_runs"] == 7
+    assert report["matching"]["runs"] == 5
     trust = next(m for m in report["metrics"] if m["id"] == "public_trust")
     assert trust["final"]["value"] == 48 and trust["final"]["n"] == 5
     assert trust["final"]["percentile"] == 80
     assert trust["bands"][1]["n"] == 5
     assert any(e["id"] == "x_event" and e["share"] == 1.0 for e in report["events"])
-    only_a = admin.debrief(game, batch="batch-a")
+    only_a = admin.debrief(game, batch="batch-a|scenario.yaml")
     assert only_a["runs"] == 4
-    assert {s["id"] for s in only_a["sets"]} == {"batch-a", "batch-b"}
+    assert {s["id"] for s in only_a["sets"]} == {
+        "batch-a|scenario.yaml", "batch-b|scenario.yaml", "batch-b|variants/arm.yaml", "batch-c|scenario.yaml",
+    }
+    assert admin.debrief(game, batch="all")["runs"] == 7
+
+
+def test_debrief_compares_a_live_variant_with_its_base(scenario_dir):
+    (scenario_dir / "live").mkdir()
+    (scenario_dir / "live" / "room.yaml").write_text(
+        "base: ../scenario.yaml\nname: Room\nworkshop:\n  tone: plain\n"
+    )
+    run = prepare_turn(str(scenario_dir / "live" / "room.yaml"), turn=1, max_options=3)["run_dir"]
+    resolve_turn(run, 1, _all_picks(run, 1))
+    _fake_sim(scenario_dir, "batch-a", "run-20260101-000001", [10])
+    assert admin.debrief(run)["runs"] == 1
 
 
 # --- archive and batches -----------------------------------------------------------------
@@ -344,6 +371,16 @@ def test_http_admin_endpoints(tmp_path, scenario_dir, game):
         assert status == 200 and body["games"][0]["label"] == "Pilot"
         status, body = _req(server, "/api/undo", {"run": game})
         assert status == 400  # nothing resolved yet
+        # The player endpoints refuse paths outside the scenarios folder too.
+        outside = str(tmp_path.parent)
+        for path in (f"/api/game?run={outside}", f"/api/turn?run={outside}&turn=1",
+                     f"/api/target?path={outside}", f"/api/runs?scenario={outside}"):
+            status, body = _req(server, path)
+            assert status == 400 and "Not inside" in body["error"], path
+        status, body = _req(server, "/api/prepare", {"target": outside})
+        assert status == 400 and "Not inside" in body["error"]
+        status, body = _req(server, "/api/resolve", {"run": outside, "turn": 1, "picks": {}})
+        assert status == 400 and "Not inside" in body["error"]
     finally:
         server.shutdown()
         thread.join()

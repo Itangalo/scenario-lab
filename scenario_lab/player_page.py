@@ -1189,9 +1189,11 @@ function renderDebrief() {
     return `<div class="panel-head"><div><div class="label">Debrief</div><h2>Compared with simulations</h2></div></div><p class="hint">Reading the simulated runs…</p>`;
   }
   const sets = d.sets || [];
-  const setSel = `<label class="field" style="max-width:320px;margin:0"><span class="label">Compare with</span><select id="debrief-set"><option value="">All simulated runs (${sets.reduce((a, x) => a + x.runs, 0)})</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === d.batch ? "selected" : ""}>${esc(x.id)} (${x.runs})</option>`).join("")}</select></label>`;
+  const setSel = `<label class="field" style="max-width:380px;margin:0"><span class="label">Compare with</span><select id="debrief-set"><option value="">${esc(d.matching.label)} (${d.matching.runs})</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === d.batch ? "selected" : ""}>${esc(x.label)} (${x.runs})</option>`).join("")}<option value="all" ${d.batch === "all" ? "selected" : ""}>All simulated runs, every version and model (${d.total_runs})</option></select></label>`;
   const head = `<div class="panel-head"><div><div class="label">Debrief · after ${d.turns} ${d.turns === 1 ? "turn" : "turns"}</div><h2>Compared with simulations</h2></div>${sets.length ? setSel : ""}</div>`;
-  if (!d.runs) return head + `<p class="hint">This scenario has no simulated runs to compare with yet. Start a batch from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`;
+  if (!d.runs) return head + (d.total_runs
+    ? `<p class="hint">No simulated run matches this choice. Pick another set above, or start a batch of this version from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`
+    : `<p class="hint">This scenario has no simulated runs to compare with yet. Start a batch from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`);
   const legend = `<div class="band-legend"><span><i style="background:rgba(95,183,168,.16)"></i>8 of 10 simulated runs</span><span><i style="background:rgba(95,183,168,.34)"></i>middle half</span><span><i style="height:0;border-top:1.5px dashed #5fb7a8"></i>median</span><span><i style="height:3px;background:#e3a83c"></i>this game</span></div>`;
   const cards = d.metrics.map((m) => {
     const f = m.final;
@@ -1217,7 +1219,7 @@ async function loadDebrief(batch) {
   S.debriefLoading = true;
   try {
     S.debrief = await api(`/api/debrief?run=${encodeURIComponent(S.run)}${batch ? "&batch=" + encodeURIComponent(batch) : ""}`);
-  } catch (e) { showError(e.message); S.debrief = { run_dir: S.run, turns: S.game.completed_turns || 0, runs: 0, metrics: [], events: [], sets: [], terminations: {} }; }
+  } catch (e) { showError(e.message); S.debrief = { run_dir: S.run, turns: S.game.completed_turns || 0, runs: 0, total_runs: 0, matching: { label: "", runs: 0 }, metrics: [], events: [], sets: [], terminations: {} }; }
   S.debriefLoading = false;
   if (S.tab === "debrief") { keepScroll(render); const b = $("debrief-replay"); if (b) b.onclick = () => openFac("replay"); }
 }

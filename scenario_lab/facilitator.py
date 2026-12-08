@@ -864,18 +864,18 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                 root = self.server.scenarios_dir  # type: ignore[attr-defined]
                 self._send_json({"scenarios": list_play_scenarios(root)})
             elif parsed.path == "/api/target":
-                self._send_json(target_info(_require(arg("path"), "path")))
+                self._send_json(target_info(self._path(arg("path"), "path")))
             elif parsed.path == "/api/history":
-                self._send_json(metric_history(_require(arg("run"), "run")))
+                self._send_json(metric_history(self._path(arg("run"), "run")))
             elif parsed.path == "/api/scenarios":
                 root = self.server.scenarios_dir  # type: ignore[attr-defined]
                 self._send_json({"scenarios": list_scenarios(root)})
             elif parsed.path == "/api/runs":
-                self._send_json({"runs": list_runs(_require(arg("scenario"), "scenario"))})
+                self._send_json({"runs": list_runs(self._path(arg("scenario"), "scenario"))})
             elif parsed.path == "/api/game":
-                self._send_json(game_state(_require(arg("run"), "run")))
+                self._send_json(game_state(self._path(arg("run"), "run")))
             elif parsed.path == "/api/turn":
-                run = _require(arg("run"), "run")
+                run = self._path(arg("run"), "run")
                 turn_raw = _require(arg("turn"), "turn")
                 self._send_json(turn_payload(run, int(turn_raw)))
             elif parsed.path == "/api/job":
@@ -892,7 +892,7 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                 self._send_json(self._admin_get(parsed.path, arg))
             elif parsed.path == "/api/hygiene":
                 self._send_json(
-                    {"warnings": model_warnings(_require(arg("scenario"), "scenario"))}
+                    {"warnings": model_warnings(self._path(arg("scenario"), "scenario"))}
                 )
             else:
                 self._send_json({"error": "Not found."}, status=404)
@@ -906,10 +906,7 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         body = self._read_json()
         try:
             if parsed.path == "/api/prepare":
-                target = body.get("target")
-                if not target or not isinstance(target, str):
-                    self._send_json({"error": "Missing 'target'."}, status=400)
-                    return
+                target = self._path(body.get("target"), "target")
                 params = {
                     "target": target,
                     "turn": body.get("turn"),
@@ -939,7 +936,7 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                 if not run or turn is None:
                     self._send_json({"error": "Missing 'run' or 'turn'."}, status=400)
                     return
-                r, t = str(run), int(turn)
+                r, t = self._path(str(run), "run"), int(turn)
                 job_id = submit_job("event-texts", lambda log: write_event_texts(r, t, log=log))
                 self._send_json({"job": job_id})
             elif parsed.path == "/api/resolve":
@@ -951,13 +948,14 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                         {"error": "Missing 'run', 'turn', or 'picks'."}, status=400
                     )
                     return
+                run = self._path(str(run), "run")
                 try:
-                    validate_picks(str(run), int(turn), {k: str(v) for k, v in picks.items()})
+                    validate_picks(run, int(turn), {k: str(v) for k, v in picks.items()})
                 except LiveError as e:
                     self._send_json({"error": str(e)}, status=400)
                     return
                 model = body.get("model") or None
-                r, t = str(run), int(turn)
+                r, t = self._path(str(run), "run"), int(turn)
                 p = {k: str(v) for k, v in picks.items()}
                 job_id = submit_job(
                     "resolve",
