@@ -609,7 +609,7 @@ $("start-btn").onclick = async () => {
     });
     const res = await waitJob(job, "New game", "Setting the scene",
       "The model rolls the opening events, writes the options for each human player and the news for the first briefing. This takes about a minute.",
-      prepareSteps(humans));
+      prepareSteps(humans, !!lang));
     if (res) {
       localStorage.setItem("reveal:" + res.run_dir, $("reveal-toggle").checked ? "1" : "0");
       openGame(res.run_dir);
@@ -635,6 +635,7 @@ const PROGRESS = [
   [/Summarizing the turn/, () => "Writing the record of the period"],
   [/^Preparing turn \d+ menus/, () => "Preparing the next briefing"],
   [/^Writing the news/, () => "Writing the news for the briefing"],
+  [/^Translating the opening briefing into (.+?)\.*$/, (m) => `Translating the opening briefing into ${m[1]}`],
   [/^Turn \d+ resolved/, () => "The period is resolved"],
   [/^Done\.$/, () => "Done"],
 ];
@@ -642,9 +643,10 @@ function friendly(line) {
   for (const [re, f] of PROGRESS) { const m = line.match(re); if (m) return f(m); }
   return null;
 }
-function prepareSteps(humanNames) {
+function prepareSteps(humanNames, translate) {
   return [{ label: "Events", re: /^Rolling events/ }]
     .concat(humanNames.map((n) => ({ label: "Options: " + n, re: new RegExp("^… " + reEsc(n) + ": (requesting|sampling)") })))
+    .concat(translate ? [{ label: "Translation", re: /^Translating the opening/ }] : [])
     .concat([{ label: "News", re: /^Writing the news/ }]);
 }
 function resolveSteps() {
@@ -776,7 +778,8 @@ async function showTurn(n) {
 async function requestEventTexts(n) {
   const evs = S.payload.events || [];
   const key = "texts:" + S.run + ":" + n;
-  if (!evs.length || evs.some((e) => e.headline || e.text) || S[key]) return;
+  const missingNews = evs.length && !evs.some((e) => e.headline || e.text);
+  if ((!missingNews && !S.payload.needs_translation) || S[key]) return;
   S[key] = true; S.textsPending = true;
   try {
     const { job } = await api("/api/event-texts", { run: S.run, turn: n });
@@ -786,7 +789,10 @@ async function requestEventTexts(n) {
       if (st.status !== "running") break;
     }
     const fresh = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n}`);
-    if (S.turn === n && S.payload && !S.payload.resolved) { S.payload.events = fresh.events; S.textsPending = false; render(); }
+    if (S.turn === n && S.payload && !S.payload.resolved) {
+      S.payload.events = fresh.events; S.payload.briefing_md = fresh.briefing_md; S.payload.needs_translation = fresh.needs_translation;
+      S.textsPending = false; render();
+    }
   } catch (e) { /* the general descriptions stay */ }
   S.textsPending = false;
 }
@@ -891,7 +897,7 @@ function renderBriefing() {
   const next = humans.map((id) => `<button class="btn-ghost" data-goto="${esc(id)}">${esc(S.payload.menus[id].actor_name)}: your options →</button>`).join("");
   return `<div class="panel-head"><div><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>${printTools("briefing")}</div>
     ${recapHtml()}
-    <div class="section-label label">${first ? "The situation" : "What has happened"}</div><div class="prose">${md(sh.narrative)}</div>
+    <div class="section-label label">${first ? "The situation" : "What has happened"}</div>${S.textsPending && S.payload.needs_translation ? '<p class="hint" style="margin:-4px 0 10px">Translating the briefing…</p>' : ""}<div class="prose">${md(sh.narrative)}</div>
     <div class="section-label label">Events this ${esc(unit())}${(S.payload.events || []).some((e) => e.headline) ? " · click a card to turn it" : ""}</div>${eventsHtml(S.payload.events)}
     <div class="actions-row" style="margin-top:26px">${next}</div>`;
 }

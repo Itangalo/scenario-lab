@@ -198,6 +198,7 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
         "outcome_md": read_outcome(run_path, turn) if resolved else "",
         "moves": turn_moves(run_path, turn, list(menus or {})) if resolved else {},
         "events": turn_events(run_path, turn),
+        "needs_translation": turn == 1 and _needs_translation(run_path),
         "menus": (
             {
                 aid: {
@@ -276,6 +277,15 @@ def turn_moves(run_path: Path, turn: int, human_ids: list[str]) -> dict[str, Any
     return moves
 
 
+def _needs_translation(run_path: Path) -> bool:
+    from .opening_translation import needs_translation
+
+    try:
+        return needs_translation(run_path)
+    except Exception:
+        return False
+
+
 def turn_events(run_path: Path, turn: int) -> list[dict[str, Any]]:
     """The turn's events: card title, general description, in-world text."""
     from .actor_sampling import load_triggered_events
@@ -298,9 +308,20 @@ def turn_events(run_path: Path, turn: int) -> list[dict[str, Any]]:
 
 
 def write_event_texts(run_dir: str, turn: int, log: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
-    """Generate the in-world event texts for a turn; never raises on model errors."""
-    from .event_flavour import generate_event_texts
+    """Generate a turn's display texts; never raises on model errors.
 
+    The in-world event texts, and for turn 1 of a game played in another
+    language the translated opening briefing.
+    """
+    from .event_flavour import generate_event_texts
+    from .opening_translation import translate_opening
+
+    if turn == 1:
+        try:
+            translate_opening(Path(run_dir), llm_client=LLM_CLIENT, log=log)
+        except Exception as e:  # display-only: the original opening stays
+            if log is not None:
+                log(f"Could not translate the opening briefing ({e}).")
     try:
         texts = generate_event_texts(Path(run_dir), turn, llm_client=LLM_CLIENT, log=log)
     except Exception as e:  # display-only: fall back to the general descriptions

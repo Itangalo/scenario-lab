@@ -533,3 +533,22 @@ def test_event_texts_follow_the_games_language(scenario_dir, monkeypatch):
     write_event_texts(run, 1)
     prompt = next(user for _, user in mock.calls if "write the in-world item players read" in user)
     assert "Write in German." in prompt
+
+
+def test_opening_briefing_is_translated_when_a_language_is_set(scenario_dir, monkeypatch):
+    mock = _live_mock()
+    mock.responses["Translate the text below into"] = "# Die Welt im Juli 2026\n\nEine übersetzte Lage."
+    monkeypatch.setattr(fac, "LLM_CLIENT", mock)
+    run = prepare_turn(str(scenario_dir), turn=1, max_options=3, overrides=["output_language=German"])["run_dir"]
+    payload = turn_payload(run, 1)
+    assert "Eine übersetzte Lage." in payload["briefing_md"]
+    assert payload["needs_translation"] is False
+    assert (Path(run) / "turn-01" / "live" / "opening-translation.json").exists()
+    prompt = next(user for _, user in mock.calls if "Translate the text below into" in user)
+    assert "into German" in prompt
+
+
+def test_opening_briefing_untouched_without_language(prepared_game):
+    payload = turn_payload(prepared_game, 1)
+    assert payload["needs_translation"] is False
+    assert not (Path(prepared_game) / "turn-01" / "live" / "opening-translation.json").exists()
