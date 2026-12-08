@@ -581,7 +581,11 @@ function prepareSteps(humanNames) {
 function resolveSteps() {
   const humans = new Set(S.game.human_actors || []);
   const steps = [{ label: "Moves", re: /^Resolving turn/ }];
-  for (const a of S.game.actors) if (!humans.has(a.id)) steps.push({ label: a.name, re: new RegExp("^… " + reEsc(a.name) + " \\(model-played") });
+  for (const a of S.game.actors) if (!humans.has(a.id)) steps.push({
+    label: a.name, actor: true,
+    re: new RegExp("^… " + reEsc(a.name) + " \\(model-played"),
+    doneRe: new RegExp("^→ " + reEsc(a.name) + ": model-played"),
+  });
   return steps.concat([
     { label: "Rules", re: /Updating metric rules/ },
     { label: "Game Master", re: /Updating metrics and narrative/ },
@@ -591,14 +595,27 @@ function resolveSteps() {
   ]);
 }
 function reEsc(t) { return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
-function renderSteps(steps, log, finished) {
-  if (!steps || !steps.length) { $("overlay-steps").innerHTML = ""; return; }
+/* Step states from the log. Steps with a done pattern (the actors, who
+   decide in parallel) are done when it appears; the others count as done
+   once a later step has started. */
+function stepStates(steps, log, finished) {
   let last = -1;
   steps.forEach((st, i) => { if (log.some((l) => st.re.test(l))) last = Math.max(last, i); });
-  $("overlay-steps").innerHTML = steps.map((st, i) => {
-    const cls = finished || i < last ? "done" : (i === last ? "active" : "");
-    return `<span class="${cls}">${esc(st.label)}</span>`;
-  }).join("");
+  return steps.map((st, i) => {
+    const started = log.some((l) => st.re.test(l));
+    if (finished) return "done";
+    if (st.doneRe) return log.some((l) => st.doneRe.test(l)) ? "done" : (started ? "active" : "");
+    return i < last ? "done" : (i === last ? "active" : "");
+  });
+}
+function renderSteps(steps, log, finished) {
+  if (!steps || !steps.length) { $("overlay-steps").innerHTML = ""; return null; }
+  const states = stepStates(steps, log, finished);
+  $("overlay-steps").innerHTML = steps.map((st, i) => `<span class="${states[i]}">${esc(st.label)}</span>`).join("");
+  const deciding = steps.filter((st, i) => st.actor && states[i] === "active").map((st) => st.label);
+  if (!deciding.length) return null;
+  if (deciding.length === 1) return `${deciding[0]} is still deciding`;
+  return `Deciding at the same time: ${deciding.join(", ")}`;
 }
 async function waitJob(jobId, label, title, text, steps) {
   $("overlay-label").textContent = label; $("overlay-title").textContent = title; $("overlay-text").textContent = text;
@@ -617,8 +634,9 @@ async function waitJob(jobId, label, title, text, steps) {
       $("joblog").innerHTML = lines.map((l) => "› " + esc(l)).join("<br>");
       $("joblog").scrollTop = 1e6;
       const nice = job.log.map(friendly).filter(Boolean);
-      if (nice.length) $("overlay-now").textContent = nice[nice.length - 1];
-      renderSteps(steps, job.log, job.status === "done");
+      const parallel = renderSteps(steps, job.log, job.status === "done");
+      if (parallel) $("overlay-now").textContent = parallel;
+      else if (nice.length) $("overlay-now").textContent = nice[nice.length - 1];
       if (job.status === "done") return job.result;
       if (job.status === "error") throw new Error(job.error);
     }

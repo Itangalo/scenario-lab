@@ -1189,25 +1189,41 @@ def run_resolve_turn(
 
         print(f"Resolving turn {turn} from team picks...")
         actor_outputs: dict[str, str] = {}
+
+        # Model-played actors decide at the same time, as in a simulated turn
+        # (Orchestrator._run_actors_step): their prompts within a turn do not
+        # depend on each other, so the calls run in parallel. Results are
+        # recorded on this thread as they land.
+        def _play(actor_id: str):
+            content, response, pending = orchestrator.generate_actor_action(
+                actor_id,
+                turn,
+                triggered_events,
+                negotiation_messages=render_inbox(
+                    negotiation_inboxes.get(actor_id, [])
+                ),
+                negotiation_outbox=_outbox(actor_id),
+            )
+            return actor_id, content, response, pending
+
+        played = [aid for aid in actor_ids if aid in model_played]
+        for actor_id in played:
+            print(f"  … {scenario.actors[actor_id].name} (model-played, waiting)...", flush=True)
+        if played:
+            with ThreadPoolExecutor(max_workers=min(len(played), 8)) as executor:
+                futures = [executor.submit(_play, aid) for aid in played]
+                for future in as_completed(futures):
+                    actor_id, content, response, pending = future.result()
+                    if pending is not None:
+                        orchestrator._llm_io_context.pending = pending
+                    orchestrator._record_llm_call(turn, f"actor:{actor_id}", response)
+                    actor_outputs[actor_id] = content
+                    scenario.actors[actor_id].last_actions = content
+                    output_manager.save_actor_output(turn, actor_id, content)
+                    print(f"  → {scenario.actors[actor_id].name}: model-played", flush=True)
+
         for actor_id in actor_ids:
             if actor_id in model_played:
-                print(f"  … {scenario.actors[actor_id].name} (model-played, waiting)...", flush=True)
-                content, response, pending = orchestrator.generate_actor_action(
-                    actor_id,
-                    turn,
-                    triggered_events,
-                    negotiation_messages=render_inbox(
-                        negotiation_inboxes.get(actor_id, [])
-                    ),
-                    negotiation_outbox=_outbox(actor_id),
-                )
-                if pending is not None:
-                    orchestrator._llm_io_context.pending = pending
-                orchestrator._record_llm_call(turn, f"actor:{actor_id}", response)
-                actor_outputs[actor_id] = content
-                scenario.actors[actor_id].last_actions = content
-                output_manager.save_actor_output(turn, actor_id, content)
-                print(f"  → {scenario.actors[actor_id].name}: model-played")
                 continue
             pick = picks[actor_id]
             document = wrap_human_action(pick.title, pick.text, store_tables)
@@ -1217,6 +1233,8 @@ def run_resolve_turn(
             chosen = f"option {pick.index}" if pick.kind == "menu" else "free text"
             print(f"  → {scenario.actors[actor_id].name}: {chosen}")
 
+        # Same actor order as the scenario, whatever order the calls finished in.
+        actor_outputs = {aid: actor_outputs[aid] for aid in actor_ids if aid in actor_outputs}
         orchestrator._process_statement_changes(turn, actor_outputs, triggered_events)
         orchestrator._process_store_changes(turn, actor_outputs)
 
