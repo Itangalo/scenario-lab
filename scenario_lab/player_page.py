@@ -129,6 +129,12 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 }
 .run-row:hover { border-color: var(--line-strong); }
 .run-row .mono { font: 13px var(--mono); color: var(--muted); }
+.run-row .go { color: var(--accent); }
+.run-row.finished { background: transparent; border-style: dashed; color: var(--faint); }
+.run-row.finished .mono { color: var(--faint); }
+.run-row.finished .go { color: var(--muted); }
+.run-row.finished:hover { border-color: var(--line-strong); color: var(--muted); }
+.run-row .status { border: 1px solid var(--line-strong); padding: 3px 6px; color: var(--faint); }
 
 .btn-primary {
   background: var(--accent); color: #17120a; border: 0;
@@ -349,7 +355,7 @@ footer a { color: var(--muted); }
       <div class="variant-row" id="variant-list"></div>
       <div class="frame" id="frame"></div>
       <div class="hidden" id="runs-wrap">
-        <div class="label" style="margin-bottom:10px">Or continue a game</div>
+        <div class="label" style="margin-bottom:10px">Or open an earlier game</div>
         <div class="runs" id="run-list"></div>
       </div>
     </div>
@@ -496,9 +502,11 @@ async function loadRuns() {
   try {
     const runs = (await api("/api/runs?scenario=" + encodeURIComponent(S.scenario.id))).runs;
     $("runs-wrap").classList.toggle("hidden", !runs.length);
-    $("run-list").innerHTML = runs.slice(0, 6).map((r) => {
+    $("run-list").innerHTML = runs.slice(0, 8).map((r) => {
       const n = r.completed_turns || 0;
-      return `<button class="run-row" data-run="${esc(r.run_dir)}"><span class="mono">${esc(r.name)}</span><span>${n} turn${n === 1 ? "" : "s"} played</span><span class="spacer"></span><span class="label">Continue →</span></button>`;
+      const played = `${n}${r.max_turns ? " of " + r.max_turns : ""} turn${(r.max_turns || n) === 1 ? "" : "s"} played`;
+      const status = r.finished ? (r.ended_early ? "Ended early" : "Finished") : "";
+      return `<button class="run-row ${r.finished ? "finished" : ""}" data-run="${esc(r.run_dir)}"><span class="mono">${esc(r.name)}</span><span>${played}</span>${status ? `<span class="label status">${status}</span>` : ""}<span class="spacer"></span><span class="label go">${r.finished ? "Review →" : "Continue →"}</span></button>`;
     }).join("");
     $("run-list").querySelectorAll(".run-row").forEach((b) => b.onclick = () => openGame(b.dataset.run));
   } catch (e) { /* listing earlier games is optional */ }

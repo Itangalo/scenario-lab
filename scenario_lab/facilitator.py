@@ -78,9 +78,30 @@ def list_runs(scenario_path: str) -> list[dict[str, Any]]:
             "name": r.run_dir.name,
             "completed_turns": r.completed_turns,
             "pending_turn": r.pending_turn,
+            **_run_end_state(r.run_dir, r.completed_turns),
         }
         for r in runs
     ]
+
+
+def _run_end_state(run_dir: Path, done: Optional[int]) -> dict[str, Any]:
+    """Whether a live game is over, read from its own files (no scenario load).
+
+    Over means every turn is played or the run ended early on a termination
+    condition (such as a global catastrophe); "ended_early" tells them apart.
+    """
+    try:
+        config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+        max_turns = int(config.get("max_turns") or 0)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        max_turns = 0
+    try:
+        summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    ended_early = bool(isinstance(summary, dict) and summary.get("termination"))
+    finished = ended_early or (bool(max_turns) and (done or 0) >= max_turns)
+    return {"max_turns": max_turns or None, "finished": finished, "ended_early": ended_early}
 
 
 def game_state(run_dir: str) -> dict[str, Any]:

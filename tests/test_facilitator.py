@@ -514,3 +514,12 @@ def test_resolve_sends_expanded_combined_move(prepared_game):
     assert "Option 1, Sign the accord" in doc and "Option 2, Hold back" in doc
     moves = turn_payload(prepared_game, 1)["moves"]["us-gov"]["actions"]
     assert len(moves) == 1 and "Hold back" in moves[0]["text"]
+
+
+def test_list_runs_marks_finished_games(scenario_dir, prepared_game):
+    first = list_runs(str(scenario_dir))[0]
+    assert first["finished"] is False and first["max_turns"] == 3
+    for turn in range(1, 4):
+        resolve_turn(prepared_game, turn, PICKS)
+    done = list_runs(str(scenario_dir))[0]
+    assert done["finished"] is True and done["ended_early"] is False
