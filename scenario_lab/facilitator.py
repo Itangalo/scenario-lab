@@ -19,6 +19,7 @@ import argparse
 import itertools
 import json
 import random
+import re
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -36,6 +37,7 @@ from .live import (
     open_live_state,
     pending_live_turns,
     read_menus,
+    reached_reference,
     read_outcome,
     read_run_seed,
     resolve_pick,
@@ -106,7 +108,34 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "pending_turn": newest_pending_turn(run_path),
         "completed_turns": completed_turns(run_path),
         "finished": is_game_over(run_path, scenario.config.max_turns),
+        "human_actors": _human_actors(run_path),
+        "periods": _turn_periods(scenario, scenario.config.max_turns),
     }
+
+
+def _human_actors(run_path: Path) -> list[str]:
+    """Actor ids played by humans: those with a menu in the newest menu turn."""
+    for n in sorted(turn_numbers(run_path), reverse=True):
+        try:
+            return list(read_menus(run_path, n))
+        except LiveError:
+            continue
+    return []
+
+
+def _turn_periods(scenario: Any, max_turns: int) -> dict[str, str]:
+    """Readable time period per turn number (0 is the starting point)."""
+    from .loader import get_time_period
+
+    start = str(scenario.config.start_date or "")
+    scale = str(scenario.config.time_scale or "")
+    periods: dict[str, str] = {}
+    for n in range(0, max_turns + 1):
+        try:
+            periods[str(n)] = get_time_period(start, n, scale)
+        except Exception:
+            periods[str(n)] = f"Turn {n}"
+    return periods
 
 
 def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
@@ -126,6 +155,7 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
         "briefing_md": briefing,
         "resolved": resolved,
         "outcome_md": read_outcome(run_path, turn) if resolved else "",
+        "moves": turn_moves(run_path, turn, list(menus or {})) if resolved else {},
         "menus": (
             {
                 aid: {
@@ -142,6 +172,67 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
             else None
         ),
     }
+
+
+_BOLD_HEADLINE = re.compile(r"^\*\*(.+?)\*\*:?\s*(.*)$", re.DOTALL)
+_LIST_MARK = re.compile(r"^(?:[-*]|\d+[.)])\s+")
+_ACTION_PREFIX = re.compile(r"^(?:action|move)\s*\d+\s*[:.\-–]\s*", re.IGNORECASE)
+_FIRST_SENTENCE = re.compile(r"^(.{20,160}?[.;:])\s+(.*)$", re.DOTALL)
+
+
+def parse_actions(text: str) -> list[dict[str, str]]:
+    """Headline and text of each action in an actor's turn document.
+
+    Human picks are written as ``### Title`` followed by the option text.
+    Model-played actors write ``**Title:** text`` per action, numbered or
+    bulleted lists, or plain paragraphs; a plain paragraph's first sentence
+    becomes its headline.
+    """
+    body = text.split("## Actions", 1)[1] if "## Actions" in text else text
+    body = re.split(r"\n## ", body, maxsplit=1)[0]
+    actions: list[dict[str, str]] = []
+    pending_title: Optional[str] = None
+    for para in re.split(r"\n\s*\n", body):
+        para = " ".join(line.strip() for line in para.strip().splitlines())
+        if not para:
+            continue
+        if para.startswith("### "):
+            pending_title = para[4:].strip()
+            continue
+        para = _LIST_MARK.sub("", para)
+        if pending_title is not None:
+            title, rest = pending_title, para
+            pending_title = None
+        elif (bold := _BOLD_HEADLINE.match(para)):
+            title, rest = bold.group(1).strip().rstrip(":"), bold.group(2).strip()
+        elif (first := _FIRST_SENTENCE.match(para)):
+            title, rest = first.group(1).rstrip(".;:"), first.group(2).strip()
+        elif len(para) > 120:
+            cut = para[:110].rsplit(" ", 1)[0]
+            title, rest = cut.rstrip(",;:") + " …", "… " + para[len(cut):].strip()
+        else:
+            title, rest = para, ""
+        actions.append({"title": _ACTION_PREFIX.sub("", title).strip(), "text": rest})
+    if pending_title is not None:
+        actions.append({"title": pending_title, "text": ""})
+    return actions
+
+
+def turn_moves(run_path: Path, turn: int, human_ids: list[str]) -> dict[str, Any]:
+    """What every actor did in a resolved turn, human-played ones flagged."""
+    actors_dir = run_path / f"turn-{turn:02d}" / "2-actors"
+    moves: dict[str, Any] = {}
+    if not actors_dir.is_dir():
+        return moves
+    for path in sorted(actors_dir.glob("*.md")):
+        if path.stem.endswith("-statements"):
+            continue
+        try:
+            actions = parse_actions(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        moves[path.stem] = {"human": path.stem in human_ids, "actions": actions}
+    return moves
 
 
 def validate_picks(run_dir: str, turn: int, picks: dict[str, str]) -> dict[str, str]:
@@ -312,6 +403,132 @@ def model_warnings(scenario_path: str) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
+# Player view helpers: scenario and variant choice, actors, metric history.
+# ---------------------------------------------------------------------------
+
+
+def _read_yaml(path: Path) -> Optional[dict[str, Any]]:
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def list_play_scenarios(root: Optional[Path] = None) -> list[dict[str, Any]]:
+    """Scenarios playable live, each with its playable targets.
+
+    A target is the scenario itself when its scenario.yaml has a
+    ``workshop:`` block, plus every variant under ``live/`` that has one.
+    Scenarios without any such target are left out. Existing live games are
+    listed per scenario directory, since games started from a variant are
+    stored under the scenario's own runs/.
+    """
+    base = scenarios_root(root)
+    found: list[dict[str, Any]] = []
+    if not base.is_dir():
+        return found
+    for child in sorted(base.iterdir()):
+        config = _read_yaml(child / "scenario.yaml") if child.is_dir() else None
+        if config is None:
+            continue
+        targets = []
+        if "workshop" in config:
+            targets.append({"path": str(child), "label": "Base scenario"})
+        live_dir = child / "live"
+        if live_dir.is_dir():
+            for variant in sorted(live_dir.glob("*.yaml")):
+                data = _read_yaml(variant)
+                if data is not None and "workshop" in data:
+                    label = str(data.get("name") or variant.stem)
+                    targets.append({"path": str(variant), "label": label})
+        if not targets:
+            continue
+        found.append(
+            {
+                "id": str(child),
+                "name": str(config.get("name") or child.name),
+                "description": " ".join(str(config.get("description") or "").split()),
+                "targets": targets,
+            }
+        )
+    return found
+
+
+def target_info(target: str) -> dict[str, Any]:
+    """What the setup screen shows for a scenario or variant: frame and actors."""
+    from .loader import load_scenario
+
+    try:
+        scenario = load_scenario(Path(target))
+    except (FileNotFoundError, ValueError) as e:
+        raise LiveError(f"Cannot load {target}: {e}")
+    return {
+        "target": target,
+        "name": scenario.config.name,
+        "description": " ".join(str(scenario.config.description or "").split()),
+        "start_date": str(scenario.config.start_date or ""),
+        "time_scale": str(scenario.config.time_scale or ""),
+        "max_turns": scenario.config.max_turns,
+        "actors": [
+            {"id": aid, "name": a.name, "description": a.short_description}
+            for aid, a in scenario.actors.items()
+        ],
+    }
+
+
+def llm_actors_for(target: str, human_actors: list[str]) -> list[str]:
+    """The actors the model plays, given the ones humans play; validates both."""
+    actor_ids = [a["id"] for a in target_info(target)["actors"]]
+    humans = [str(h) for h in human_actors]
+    unknown = sorted(set(humans) - set(actor_ids))
+    if unknown:
+        raise LiveError(f"Unknown actor(s): {', '.join(unknown)}.")
+    if not humans:
+        raise LiveError("Choose at least one actor for a human player.")
+    return [aid for aid in actor_ids if aid not in humans]
+
+
+def metric_history(run_dir: str) -> dict[str, Any]:
+    """Each metric's value at the start and after every resolved turn."""
+    run_path = Path(run_dir)
+    opening, _ = open_live_state(run_path, 1)
+    metrics = opening.metrics.metrics
+    series = {mid: [float(m.value)] for mid, m in metrics.items()}
+    for n in turn_numbers(run_path):
+        path = run_path / f"turn-{n:02d}" / "4-metrics.json"
+        if not path.exists():
+            break
+        try:
+            values = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            break
+        for mid, points in series.items():
+            raw = values.get(mid, points[-1]) if isinstance(values, dict) else points[-1]
+            try:
+                points.append(float(raw))
+            except (TypeError, ValueError):
+                points.append(points[-1])
+    out = []
+    for mid, metric in metrics.items():
+        metric.value = series[mid][-1]
+        out.append(
+            {
+                "id": mid,
+                "name": metric.display_name,
+                "unit": metric.unit,
+                "min": metric.min_value,
+                "max": metric.max_value,
+                "values": series[mid],
+                "reference": reached_reference(metric),
+            }
+        )
+    return {"run_dir": str(run_path), "metrics": out}
+
+
+# ---------------------------------------------------------------------------
 # Background jobs: LLM calls take minutes, so POSTs return a job id to poll.
 # ---------------------------------------------------------------------------
 
@@ -406,8 +623,8 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self) -> None:
-        body = INDEX_HTML.encode("utf-8")
+    def _send_html(self, page: Optional[str] = None) -> None:
+        body = (page if page is not None else INDEX_HTML).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -432,8 +649,19 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         arg = lambda k: query.get(k, [None])[0]  # noqa: E731
         try:
-            if parsed.path == "/":
+            if parsed.path in ("/", "/play"):
+                from .player_page import PLAYER_HTML
+
+                self._send_html(PLAYER_HTML)
+            elif parsed.path == "/facilitator":
                 self._send_html()
+            elif parsed.path == "/api/play/scenarios":
+                root = self.server.scenarios_dir  # type: ignore[attr-defined]
+                self._send_json({"scenarios": list_play_scenarios(root)})
+            elif parsed.path == "/api/target":
+                self._send_json(target_info(_require(arg("path"), "path")))
+            elif parsed.path == "/api/history":
+                self._send_json(metric_history(_require(arg("run"), "run")))
             elif parsed.path == "/api/scenarios":
                 root = self.server.scenarios_dir  # type: ignore[attr-defined]
                 self._send_json({"scenarios": list_scenarios(root)})
@@ -481,6 +709,16 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                     "model": body.get("model") or None,
                     "overrides": body.get("overrides") or None,
                 }
+                humans = body.get("human_actors")
+                if humans is not None:
+                    if not isinstance(humans, list):
+                        self._send_json({"error": "'human_actors' must be a list."}, status=400)
+                        return
+                    try:
+                        params["llm_actors"] = llm_actors_for(target, humans)
+                    except LiveError as e:
+                        self._send_json({"error": str(e)}, status=400)
+                        return
                 lock_key = f"prepare:{target}"
                 job_id = submit_job("prepare", lambda log: _locked(lock_key, log, params))
                 self._send_json({"job": job_id})
@@ -565,8 +803,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     args = parser.parse_args(argv)
     server = create_server(args.port, args.host, args.scenarios)
     url = f"http://{args.host}:{server.server_port}/"
-    print(f"Facilitator UI: {url}")
-    print("Open it in a browser – leave this running for the whole workshop.")
+    print(f"Scenario Lab live games: {url}")
+    print(f"Facilitator view with printable sheets: {url}facilitator")
+    print("Open it in a browser – leave this running for the whole game.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:

@@ -2,11 +2,25 @@
 
 Run a Scenario Lab scenario as a facilitated workshop game: human teams play the actors, choosing from a short menu of LLM-generated options each turn. One computer (the facilitator's), printed handouts, no laptops for the teams.
 
-## Facilitator web UI (no terminal)
+## Player view in the browser (no terminal)
 
 ```bash
-scenario-lab-facilitate   # then open http://127.0.0.1:8000/
+scenario-lab-facilitate   # or: python3 -m scenario_lab.facilitator; then open http://127.0.0.1:8000/
 ```
+
+The start page is the player view, built for playing on screen, solo or with a few teams around one screen:
+
+1. Choose a scenario and a version: the scenario itself if its `scenario.yaml` has a `workshop:` block, and every variant under `live/` that has one. Earlier games of the scenario are listed to continue.
+2. Tick the actors that human players take. Every unticked actor is played by the model; at least one must be human.
+3. Each turn has a Briefing tab (events and the situation) and one tab per human actor with its options as cards, plus a free-text move. A dot on each tab shows who has chosen; "Resolve the half year" unlocks when everyone has.
+4. While the model resolves the turn (one to two minutes) a progress overlay shows the log. The outcome follows: your moves, what happened, the biggest metric shifts and the events, with the other actors' moves in a collapsed "behind the scenes" section.
+5. A Situation panel shows every metric with its change since the last turn. The turn track in the top bar opens earlier outcomes. After the final turn a "Course of the game" tab charts every metric.
+
+Picks are kept in the browser until the turn is resolved, so a reload loses nothing; the URL holds the game, so a reload or a second window reopens it. Tabs on one screen mean every team sees every team's options – for a workshop where that matters, use the facilitator view and printed sheets.
+
+## Facilitator web UI (no terminal)
+
+At `/facilitator` on the same server (linked in the player view's footer):
 
 The page covers the whole loop: pick a scenario, start a new game or open an existing one, prepare menus, tick the teams' picks (radio buttons or free text), resolve with a confirm step, and print the briefing plus one sheet per team. Long model calls run in the background with a visible log. It writes exactly the same `turn-NN/live/` artifacts as the CLI below, so you can mix the two freely on one game – the UI and the terminal stay interoperable. The server binds localhost only and needs no new dependencies.
 

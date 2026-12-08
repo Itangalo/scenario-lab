@@ -7,6 +7,7 @@ import json
 import shutil
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -18,11 +19,15 @@ from scenario_lab.facilitator import (
     create_server,
     game_state,
     get_job,
+    list_play_scenarios,
     list_runs,
     list_scenarios,
+    llm_actors_for,
+    metric_history,
     prepare_turn,
     resolve_turn,
     submit_job,
+    target_info,
     turn_payload,
     validate_picks,
 )
@@ -228,7 +233,10 @@ def test_http_api_smoke(tmp_path, scenario_dir, prepared_game):
     thread.start()
     try:
         status, body = _get(server, "/")
-        assert status == 200 and "Facilitator" in body
+        assert status == 200 and "Take a seat at the table" in body
+
+        status, body = _get(server, "/facilitator")
+        assert status == 200 and "Workshop Facilitator" in body
 
         status, body = _get(server, "/api/scenarios")
         assert status == 200 and "Live Toy Example" in body
@@ -245,3 +253,142 @@ def test_http_api_smoke(tmp_path, scenario_dir, prepared_game):
     finally:
         server.shutdown()
         thread.join()
+
+
+# ---------------------------------------------------------------------------
+# Player view (served at /): variants, actor choice, metric history.
+
+
+def test_list_play_scenarios_lists_base_and_live_variants(tmp_path):
+    (tmp_path / "plain").mkdir()
+    (tmp_path / "plain" / "scenario.yaml").write_text("name: Plain\n")
+    both = tmp_path / "both"
+    (both / "live").mkdir(parents=True)
+    (both / "scenario.yaml").write_text("name: Both\nworkshop:\n  tone: plain\n")
+    (both / "live" / "live.yaml").write_text(
+        "base: ../scenario.yaml\nname: Both (live)\nworkshop:\n  tone: brisk\n"
+    )
+    (both / "live" / "notes.yaml").write_text("name: Not live\n")
+    variant_only = tmp_path / "variant-only"
+    (variant_only / "live").mkdir(parents=True)
+    (variant_only / "scenario.yaml").write_text("name: Variant Only\ndescription: A  test.\n")
+    (variant_only / "live" / "live.yaml").write_text("workshop:\n  tone: plain\n")
+    found = {s["name"]: s for s in list_play_scenarios(tmp_path)}
+    assert set(found) == {"Both", "Variant Only"}
+    assert [t["label"] for t in found["Both"]["targets"]] == ["Base scenario", "Both (live)"]
+    assert [t["label"] for t in found["Variant Only"]["targets"]] == ["live"]
+    assert found["Variant Only"]["description"] == "A test."
+
+
+def test_target_info_lists_actors(scenario_dir):
+    info = target_info(str(scenario_dir))
+    assert info["name"] == "Live Toy Example"
+    assert info["max_turns"] == 3
+    assert [a["id"] for a in info["actors"]] == ["us-gov", "us-labs", "china", "eu"]
+    assert all(a["name"] and a["description"] for a in info["actors"])
+
+
+def test_llm_actors_for_complements_humans(scenario_dir):
+    assert llm_actors_for(str(scenario_dir), ["eu"]) == ["us-gov", "us-labs", "china"]
+    with pytest.raises(LiveError):
+        llm_actors_for(str(scenario_dir), [])
+    with pytest.raises(LiveError):
+        llm_actors_for(str(scenario_dir), ["narnia"])
+
+
+def test_game_with_one_human_actor(scenario_dir, monkeypatch):
+    mock = _live_mock()
+    mock.responses["which actions you want to take during the turn"] = (
+        "## Actions\n\nThe actor carries on with its current plans."
+    )
+    monkeypatch.setattr(fac, "LLM_CLIENT", mock)
+    llm = llm_actors_for(str(scenario_dir), ["eu"])
+    run = prepare_turn(str(scenario_dir), turn=1, max_options=3, llm_actors=llm)["run_dir"]
+    assert set(turn_payload(run, 1)["menus"]) == {"eu"}
+    state = game_state(run)
+    assert state["human_actors"] == ["eu"]
+    assert state["periods"]["1"]
+    result = resolve_turn(run, 1, {"eu": "2"})
+    assert result["game"]["completed_turns"] == 1
+    assert set(turn_payload(run, 2)["menus"]) == {"eu"}  # chained menus keep the mode
+
+
+def test_metric_history_tracks_start_and_turns(prepared_game):
+    before = metric_history(prepared_game)["metrics"]
+    assert all(len(m["values"]) == 1 for m in before)
+    resolve_turn(prepared_game, 1, PICKS)
+    after = {m["id"]: m for m in metric_history(prepared_game)["metrics"]}
+    assert after["frontier_capability"]["values"][-1] == 34
+    assert after["public_trust"]["values"][-1] == 48
+    assert all(len(m["values"]) == 2 for m in after.values())
+    assert after["frontier_capability"]["name"]
+
+
+def test_http_prepare_with_human_actors(tmp_path, scenario_dir):
+    server = create_server(port=0, scenarios_dir=tmp_path)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    port = server.server_address[1]
+
+    def post(body):
+        req = urllib.request.Request(
+            f"http://127.0.0.1:{port}/api/prepare",
+            data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            return e.code, json.loads(e.read())
+
+    try:
+        status, body = _get(server, "/api/play/scenarios")
+        assert status == 200 and "Live Toy Example" in body
+        status, body = _get(server, f"/api/target?path={scenario_dir}")
+        assert status == 200 and json.loads(body)["actors"][0]["id"] == "us-gov"
+
+        status, data = post({"target": str(scenario_dir), "human_actors": []})
+        assert status == 400 and "at least one" in data["error"]
+        status, data = post({"target": str(scenario_dir), "human_actors": ["china"]})
+        assert status == 200
+        for _ in range(200):
+            job = get_job(data["job"])
+            if job["status"] != "running":
+                break
+            time.sleep(0.05)
+        assert job["status"] == "done", job
+        run = job["result"]["run_dir"]
+        assert set(turn_payload(run, 1)["menus"]) == {"china"}
+        status, body = _get(server, f"/api/history?run={run}")
+        assert status == 200 and json.loads(body)["metrics"]
+    finally:
+        server.shutdown()
+        thread.join()
+
+
+def test_parse_actions_handles_the_formats_actors_write():
+    from scenario_lab.facilitator import parse_actions
+
+    human = "## Actions\n\n### Hold the line\n\nThe US waits for allies.\n"
+    assert parse_actions(human) == [{"title": "Hold the line", "text": "The US waits for allies."}]
+    bold = "## Actions\n\n1. **Action 1: Build compute:** Fund a new campus.\n\n**Talk to China** Open a channel.\n"
+    assert [a["title"] for a in parse_actions(bold)] == ["Build compute", "Talk to China"]
+    assert parse_actions(bold)[0]["text"] == "Fund a new campus."
+    plain = "## Actions\n\nThe EU enforces its rules on all models. It also funds testing labs.\n"
+    assert parse_actions(plain) == [
+        {"title": "The EU enforces its rules on all models", "text": "It also funds testing labs."}
+    ]
+    long = "## Actions\n\n" + "word " * 60 + "\n"
+    action = parse_actions(long)[0]
+    assert action["title"].endswith(" …") and len(action["title"]) < 120
+    assert action["text"].startswith("… word")
+
+
+def test_resolved_turn_payload_lists_moves(prepared_game):
+    resolve_turn(prepared_game, 1, PICKS)
+    moves = turn_payload(prepared_game, 1)["moves"]
+    assert set(moves) == {"us-gov", "us-labs", "china", "eu"}
+    assert all(m["human"] for m in moves.values())
+    assert moves["us-gov"]["actions"][0]["title"] == "Sign the accord"
+    assert turn_payload(prepared_game, 2)["moves"] == {}

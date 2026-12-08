@@ -2,6 +2,10 @@
 
 Live play uses the variant `live/live.yaml`: same world, actors, events and models as the scenario, plus a `workshop:` block that writes menus and narratives for policy and diplomacy professionals and rules frozen for all turns (faster, steadier turns). The base `scenario.yaml` is untouched, so normal runs and batches are unaffected. Run every command from the repo root (`Scenario Lab 3/`) in a real terminal.
 
+## Easiest: the player view in the browser (TANDEM 2026-12-08)
+
+From the repo root, run `python3 -m scenario_lab.facilitator` and open http://127.0.0.1:8000/. Choose AI Futures 2027–2029, the version "AI Futures 2027–2029 (live)" and the actors to play (US government for a solo demo), then "Begin the game". Each turn: read the Briefing tab, pick an option or write a move on the actor's tab, press "Resolve the half year", read the outcome, continue. Earlier games can be continued from the start page. The terminal steps below do the same thing and work on the same game folders.
+
 ## Start a game
 
 Actor ids: `us-government`, `china`, `eu`, `india`, `uae`, `northlight`, `vantage`, `tianqiao`. Everyone not human-played goes in `--llm-actors`.
@@ -20,7 +24,7 @@ python3 -m scenario_lab.cli live scenarios/ai-futures-2027/live/live.yaml --skip
 
 To play Northlight instead, drop it from the list and add `us-government` or `china`. No human teams: live mode needs at least one, so use an ordinary run instead (`python3 -m scenario_lab.cli run scenarios/ai-futures-2027/live/live.yaml --turns 2`, narrative in `runs/run-*/turn-NN/4-world-state.md`).
 
-The start takes about 15 seconds and prints the game folder, e.g. `scenarios/ai-futures-2027/runs/live-20261205-085619`. Call it `RUN` below. The guided `live` without arguments and the web UI (`scenario-lab-facilitate`) do not list this variant, so always pass the path.
+The start takes about 15 seconds and prints the game folder, e.g. `scenarios/ai-futures-2027/runs/live-20261205-085619`. Call it `RUN` below. The guided `live` without arguments does not list this variant, so always pass the path.
 
 ## A turn, from the keyboard
 

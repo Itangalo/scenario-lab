@@ -1,0 +1,775 @@
+"""Player view for live games: the page served at / by the facilitator server.
+
+Choose a scenario and variant, tick the actors that human players take, then
+play turn by turn: briefing, one tab per human actor with its options, the
+model plays the rest, and the outcome follows. Same JSON API and artifacts as
+the facilitator view (/facilitator), so games move freely between the two and
+the CLI. Self-contained: no build step and no external assets, so it works
+offline on the facilitator's laptop.
+"""
+
+PLAYER_HTML = r"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scenario Lab</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0e13;
+  --bg-grid: rgba(255,255,255,.025);
+  --panel: #12171f;
+  --panel-2: #171d27;
+  --line: #252d3a;
+  --line-strong: #344052;
+  --text: #dbe1ea;
+  --muted: #8691a2;
+  --faint: #5b6575;
+  --accent: #e3a83c;
+  --accent-dim: rgba(227,168,60,.14);
+  --accent-line: rgba(227,168,60,.45);
+  --signal: #5fb7a8;
+  --signal-dim: rgba(95,183,168,.14);
+  --alert: #e2675a;
+  --alert-dim: rgba(226,103,90,.14);
+  --mono: "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; min-height: 100%; }
+body {
+  background: var(--bg);
+  background-image:
+    linear-gradient(var(--bg-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--bg-grid) 1px, transparent 1px);
+  background-size: 32px 32px;
+  color: var(--text);
+  font: 15px/1.55 var(--sans);
+}
+button { font: inherit; cursor: pointer; }
+.label {
+  font: 600 11px/1.2 var(--mono);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.spacer { flex: 1; }
+.hidden { display: none !important; }
+
+/* Top bar */
+.topbar {
+  position: sticky; top: 0; z-index: 20;
+  display: flex; align-items: center; gap: 20px;
+  padding: 12px 28px;
+  background: rgba(11,14,19,.92);
+  backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line);
+}
+.wordmark { display: flex; align-items: center; gap: 12px; cursor: pointer; }
+.wordmark .mark {
+  width: 18px; height: 18px; border: 1.5px solid var(--accent);
+  transform: rotate(45deg); display: grid; place-items: center;
+}
+.wordmark .mark::after { content: ""; width: 5px; height: 5px; background: var(--accent); }
+.wordmark span { font: 700 13px/1 var(--mono); letter-spacing: .22em; }
+.game-title { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.turntrack { display: flex; align-items: center; gap: 6px; }
+.pip { width: 30px; height: 6px; background: var(--line-strong); border: 0; padding: 0; transition: background .2s; }
+.pip.done { background: var(--signal); cursor: pointer; }
+.pip.done:hover { background: #7fd3c4; }
+.pip.current { background: var(--accent); cursor: pointer; }
+.pip.viewing { outline: 1px solid var(--text); outline-offset: 3px; }
+.period-chip {
+  font: 600 12px/1 var(--mono); letter-spacing: .08em; color: var(--accent);
+  border: 1px solid var(--accent-line); background: var(--accent-dim);
+  padding: 6px 10px; white-space: nowrap;
+}
+
+main { max-width: 1280px; margin: 0 auto; padding: 28px; }
+
+/* Setup */
+.hero { margin: 24px 0 36px; }
+.hero h1 { font: 600 36px/1.15 var(--serif); margin: 10px 0 10px; letter-spacing: -.01em; }
+.hero p { color: var(--muted); max-width: 680px; margin: 0; }
+.step { margin-bottom: 38px; }
+.step-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 14px; }
+.step-num { font: 700 12px/1 var(--mono); color: var(--accent); }
+.step-head h2 { font: 600 18px/1.2 var(--sans); margin: 0; }
+.grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); }
+.tile {
+  position: relative; text-align: left; color: var(--text);
+  display: flex; flex-direction: column; justify-content: flex-start;
+  background: var(--panel); border: 1px solid var(--line);
+  padding: 16px 18px 18px; transition: border-color .15s, background .15s;
+}
+.tile:hover { border-color: var(--line-strong); background: var(--panel-2); }
+.tile.selected { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-dim), transparent 70%), var(--panel); }
+.tile h3 { margin: 0 0 6px; font: 600 16px/1.3 var(--sans); }
+.tile p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.tile .check {
+  position: absolute; top: 14px; right: 14px; width: 18px; height: 18px;
+  border: 1.5px solid var(--line-strong); display: grid; place-items: center;
+  font: 700 12px/1 var(--mono); color: #17120a;
+}
+.tile.selected .check { background: var(--accent); border-color: var(--accent); }
+.tile .role { position: absolute; bottom: 12px; left: 18px; }
+.tile.actor { padding-right: 44px; padding-bottom: 36px; }
+.variant-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip-btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 8px 14px; font-size: 14px; }
+.chip-btn:hover { border-color: var(--line-strong); }
+.chip-btn.selected { border-color: var(--accent); color: var(--accent); background: var(--accent-dim); }
+.frame { display: flex; flex-wrap: wrap; gap: 32px; margin: 18px 0 18px; }
+.frame b { display: block; font: 600 15px/1.3 var(--sans); margin-top: 5px; }
+.runs { display: grid; gap: 8px; max-width: 720px; }
+.run-row {
+  display: flex; align-items: center; gap: 14px; text-align: left; color: var(--text);
+  background: var(--panel); border: 1px solid var(--line); padding: 10px 14px;
+}
+.run-row:hover { border-color: var(--line-strong); }
+.run-row .mono { font: 13px var(--mono); color: var(--muted); }
+
+.btn-primary {
+  background: var(--accent); color: #17120a; border: 0;
+  font: 700 13px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  padding: 14px 22px;
+}
+.btn-primary:hover:not(:disabled) { background: #f0b850; }
+.btn-primary:disabled { background: var(--line-strong); color: var(--faint); cursor: default; }
+.btn-ghost {
+  background: transparent; color: var(--text); border: 1px solid var(--line-strong);
+  font: 600 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; padding: 11px 16px;
+}
+.btn-ghost:hover { border-color: var(--text); }
+.actions-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.hint { color: var(--muted); font-size: 13.5px; }
+
+/* Game layout */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 24px; align-items: start; }
+@media (max-width: 1000px) { .layout { grid-template-columns: 1fr; } }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.tab {
+  background: transparent; color: var(--muted); border: 0; border-bottom: 2px solid transparent;
+  padding: 12px 18px 11px; font: 600 12px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase;
+  white-space: nowrap; display: flex; align-items: center; gap: 8px;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); background: var(--panel); }
+.tab .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.tab .dot.ready { background: var(--signal); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-top: 0; padding: 28px 32px 32px; min-height: 420px; }
+.panel-head { margin-bottom: 18px; }
+.panel-head h2 { font: 600 27px/1.2 var(--serif); margin: 8px 0 0; }
+.prose { font: 16.5px/1.7 var(--serif); color: #e4e8ee; max-width: 72ch; }
+.prose h3 {
+  font: 600 12px/1.2 var(--mono); letter-spacing: .12em; text-transform: uppercase;
+  color: var(--accent); margin: 26px 0 8px;
+}
+.prose p { margin: 0 0 14px; }
+.prose strong { color: #fff; }
+.prose code { font: 13px var(--mono); color: var(--muted); }
+.prose ul { padding-left: 20px; }
+.section-label { margin: 30px 0 12px; display: flex; align-items: center; gap: 12px; }
+.section-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.events { display: grid; gap: 10px; }
+.event { border-left: 3px solid var(--accent); background: var(--panel-2); padding: 12px 16px; }
+.event.new { border-left-color: var(--signal); }
+.event h4 { margin: 0 0 4px; font: 600 15px/1.35 var(--sans); }
+.event p { margin: 0; color: var(--muted); font-size: 14px; }
+.event .tag { margin-left: 10px; color: var(--signal); }
+
+/* Options */
+.actor-intro { color: var(--muted); max-width: 72ch; margin: 6px 0 0; }
+.options { display: grid; gap: 10px; margin-top: 20px; }
+.option {
+  display: grid; grid-template-columns: 40px 1fr; gap: 14px; align-items: start; text-align: left; color: var(--text);
+  background: var(--panel-2); border: 1px solid var(--line); padding: 16px 18px;
+  transition: border-color .15s, background .15s;
+}
+.option:hover { border-color: var(--line-strong); }
+.option.selected { border-color: var(--accent); background: linear-gradient(90deg, var(--accent-dim), transparent 60%), var(--panel-2); }
+.option .num {
+  width: 32px; height: 32px; border: 1px solid var(--line-strong);
+  display: grid; place-items: center; font: 700 14px/1 var(--mono); color: var(--muted);
+}
+.option.selected .num { background: var(--accent); border-color: var(--accent); color: #17120a; }
+.option h4 { margin: 2px 0 4px; font: 600 16px/1.35 var(--sans); }
+.option p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.own-move { margin-top: 18px; }
+.own-move textarea {
+  width: 100%; min-height: 84px; margin-top: 8px; resize: vertical;
+  background: var(--bg); color: var(--text); border: 1px solid var(--line-strong);
+  padding: 12px 14px; font: 15px/1.5 var(--sans);
+}
+.own-move textarea:focus { outline: none; border-color: var(--accent); }
+.own-move.selected textarea { border-color: var(--accent); }
+.choice-line { margin-top: 16px; font-size: 14px; color: var(--muted); }
+.choice-line b { color: var(--signal); font-weight: 600; }
+
+/* Command bar */
+.commandbar {
+  position: sticky; bottom: 0; z-index: 15; margin-top: 18px;
+  display: flex; align-items: center; gap: 18px;
+  background: rgba(18,23,31,.97); border: 1px solid var(--line-strong);
+  padding: 14px 18px;
+}
+.ready-list { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+.ready-list span::before { content: "○ "; color: var(--faint); }
+.ready-list span.ok { color: var(--text); }
+.ready-list span.ok::before { content: "● "; color: var(--signal); }
+
+/* Situation panel */
+.side { position: sticky; top: 74px; }
+.situation { background: var(--panel); border: 1px solid var(--line); }
+.situation-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; }
+.metric { padding: 9px 18px 10px; border-bottom: 1px solid var(--line); }
+.metric:last-child { border-bottom: 0; }
+.metric-top { display: flex; align-items: baseline; gap: 8px; }
+.metric-name { font-size: 13px; flex: 1; }
+.metric-val { font: 700 15px/1 var(--mono); }
+.metric-delta { font: 12px/1 var(--mono); width: 40px; text-align: right; color: var(--faint); }
+.metric-delta.up { color: var(--accent); }
+.metric-delta.down { color: var(--signal); }
+.metric-bar { position: relative; height: 3px; background: var(--line); margin-top: 8px; }
+.metric-bar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
+.metric svg { display: block; margin-top: 6px; }
+.metric.flag-on { background: var(--alert-dim); }
+.metric.flag-on .metric-val { color: var(--alert); }
+.metric-ref { font-size: 12px; color: var(--faint); margin-top: 6px; line-height: 1.4; }
+
+/* Overlay */
+.overlay { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(6,8,11,.82); backdrop-filter: blur(3px); }
+.overlay-box { width: min(560px, 92vw); background: var(--panel); border: 1px solid var(--line-strong); padding: 28px 30px; }
+.overlay-box h2 { font: 600 25px/1.2 var(--serif); margin: 10px 0 6px; }
+.scan { height: 2px; background: var(--line); position: relative; overflow: hidden; margin: 18px 0; }
+.scan::after {
+  content: ""; position: absolute; top: 0; bottom: 0; width: 30%;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  animation: scan 1.6s linear infinite;
+}
+@keyframes scan { from { left: -30%; } to { left: 100%; } }
+.joblog { font: 12.5px/1.6 var(--mono); color: var(--muted); max-height: 160px; overflow-y: auto; margin-top: 8px; }
+.timer { font: 600 13px var(--mono); color: var(--accent); }
+
+.banner { border: 1px solid var(--alert); background: var(--alert-dim); color: #f3c3bd; padding: 12px 16px; margin-bottom: 18px; }
+.moves { display: grid; gap: 10px; }
+.move { background: var(--panel-2); border-left: 3px solid var(--signal); padding: 12px 16px; }
+.move .who { color: var(--signal); margin-bottom: 6px; }
+.move h4 { margin: 0 0 4px; font: 600 15.5px/1.35 var(--sans); }
+.move p { margin: 0; color: var(--muted); font-size: 14px; }
+details.others { margin-top: 12px; border: 1px solid var(--line); }
+details.others > summary {
+  cursor: pointer; list-style: none; padding: 12px 16px;
+  font: 600 12px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted);
+}
+details.others > summary::-webkit-details-marker { display: none; }
+details.others > summary::before { content: "▸ "; color: var(--accent); }
+details.others[open] > summary::before { content: "▾ "; }
+.other { padding: 12px 16px; border-top: 1px solid var(--line); }
+.other .who { color: var(--text); margin-bottom: 6px; }
+.other ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 14px; }
+.other li { margin-bottom: 4px; }
+.other li b { color: var(--text); font-weight: 600; }
+.card-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); }
+.card { background: var(--panel-2); border: 1px solid var(--line); padding: 14px 16px; }
+footer { color: var(--faint); font-size: 12.5px; text-align: center; padding: 28px; }
+footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="topbar">
+  <div class="wordmark" id="home" title="Back to start"><div class="mark"></div><span>SCENARIO LAB</span></div>
+  <div class="game-title" id="game-title"></div>
+  <div class="spacer"></div>
+  <div class="turntrack" id="turntrack"></div>
+  <div class="period-chip hidden" id="period-chip"></div>
+</div>
+
+<main>
+  <div id="error" class="banner hidden"></div>
+
+  <section id="setup">
+    <div class="hero">
+      <div class="label">Live strategic simulation</div>
+      <h1>Take a seat at the table.</h1>
+      <p>Choose a scenario and the actors you will play. The model plays everyone else, and each turn the world moves on from what all of you decide.</p>
+    </div>
+    <div class="step">
+      <div class="step-head"><span class="step-num">01</span><h2>Scenario</h2></div>
+      <div class="grid" id="scenario-list"></div>
+    </div>
+    <div class="step hidden" id="step-variant">
+      <div class="step-head"><span class="step-num">02</span><h2>Version</h2></div>
+      <div class="variant-row" id="variant-list"></div>
+      <div class="frame" id="frame"></div>
+      <div class="hidden" id="runs-wrap">
+        <div class="label" style="margin-bottom:10px">Or continue a game</div>
+        <div class="runs" id="run-list"></div>
+      </div>
+    </div>
+    <div class="step hidden" id="step-actors">
+      <div class="step-head"><span class="step-num">03</span><h2>Who plays whom</h2></div>
+      <p class="hint" style="margin:-4px 0 14px">Tick the actors that human players take. Unticked actors are played by the model.</p>
+      <div class="grid" id="actor-list"></div>
+      <div class="actions-row" style="margin-top:22px">
+        <button class="btn-primary" id="start-btn" disabled>Begin the game</button>
+        <span class="hint" id="start-hint">Choose at least one actor.</span>
+      </div>
+    </div>
+  </section>
+
+  <section id="game" class="hidden">
+    <div class="layout">
+      <div>
+        <div class="tabs" id="tabs"></div>
+        <div class="panel" id="panel"></div>
+        <div class="commandbar hidden" id="commandbar">
+          <div class="ready-list" id="ready-list"></div>
+          <div class="spacer"></div>
+          <button class="btn-primary" id="resolve-btn" disabled>Resolve the half year</button>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="situation">
+          <div class="situation-head"><span class="label">Situation</span><span class="label" id="situation-when"></span></div>
+          <div id="metrics"></div>
+        </div>
+      </aside>
+    </div>
+  </section>
+</main>
+
+<div class="overlay hidden" id="overlay">
+  <div class="overlay-box">
+    <div class="label" id="overlay-label">In progress</div>
+    <h2 id="overlay-title">The other actors are moving</h2>
+    <p class="hint" id="overlay-text"></p>
+    <div class="scan"></div>
+    <div class="actions-row" style="justify-content:space-between"><span class="label">Log</span><span class="timer" id="timer">0:00</span></div>
+    <div class="joblog" id="joblog"></div>
+  </div>
+</div>
+
+<footer>Scenario Lab · simulated futures, not forecasts · <a href="/facilitator">facilitator view with printable sheets</a></footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const S = {
+  scenarios: [], scenario: null, target: null, info: null, humans: new Set(),
+  run: null, game: null, history: null, turn: null, payload: null, tab: "briefing", picks: {},
+};
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+}
+function inline(t) {
+  return esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+    .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>");
+}
+function md(src) {
+  let out = "", inList = false;
+  const close = () => { if (inList) { out += "</ul>"; inList = false; } };
+  for (const line of String(src || "").split("\n")) {
+    let m;
+    if (/^\s*\|/.test(line)) continue;
+    if ((m = line.match(/^(#{1,4})\s+(.*)/))) { close(); out += "<h3>" + inline(m[2]) + "</h3>"; }
+    else if (/^\s*[-*]\s+/.test(line)) { if (!inList) { out += "<ul>"; inList = true; } out += "<li>" + inline(line.replace(/^\s*[-*]\s+/, "")) + "</li>"; }
+    else if (line.trim() === "") close();
+    else { close(); out += "<p>" + inline(line) + "</p>"; }
+  }
+  close();
+  return out;
+}
+/* Split a briefing or outcome sheet into narrative and events; the metrics
+   table and team list are shown elsewhere in this view. */
+function parseSheet(src) {
+  const parts = String(src || "").split(/\n(?=## )/);
+  const head = (parts.shift() || "").replace(/^# .*\n?/, "");
+  const sheet = { narrative: head.trim(), events: [] };
+  for (const part of parts) {
+    const title = part.split("\n")[0].replace(/^##\s+/, "").toLowerCase();
+    if (title.startsWith("events")) {
+      for (const line of part.split("\n").slice(1)) {
+        const m = line.match(/^\s*-\s+\*\*(.+?)\*\*:?\s*(.*)$/);
+        if (m) sheet.events.push({ title: m[1], text: m[2] });
+        else if (/^\s*-\s+/.test(line)) sheet.events.push({ title: line.replace(/^\s*-\s+/, ""), text: "" });
+      }
+    } else if (!title.startsWith("world metrics") && !title.startsWith("teams")) {
+      sheet.narrative += "\n\n" + part;
+    }
+  }
+  sheet.narrative = sheet.narrative.replace(/\*\*The game is over\.\*\*/, "").trim();
+  return sheet;
+}
+
+async function api(path, body) {
+  const opts = body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {};
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok || data.error) throw new Error(data.error || ("Request failed: " + r.status));
+  return data;
+}
+function showError(msg) { const e = $("error"); e.textContent = msg; e.classList.remove("hidden"); window.scrollTo(0, 0); }
+function clearError() { $("error").classList.add("hidden"); }
+
+/* ---------- Setup ---------- */
+async function loadSetup() {
+  S.run = null; S.game = null; history.replaceState(null, "", location.pathname);
+  $("setup").classList.remove("hidden"); $("game").classList.add("hidden");
+  $("game-title").textContent = ""; $("turntrack").innerHTML = ""; $("period-chip").classList.add("hidden");
+  try { S.scenarios = (await api("/api/play/scenarios")).scenarios; }
+  catch (e) { showError(e.message); return; }
+  const list = $("scenario-list");
+  if (!S.scenarios.length) {
+    list.innerHTML = '<p class="hint">No scenarios are ready for live play. A scenario becomes playable with a <code>workshop:</code> block in its scenario.yaml or in a variant under <code>live/</code>.</p>';
+    return;
+  }
+  list.innerHTML = S.scenarios.map((s, i) => {
+    const d = s.description.length > 220 ? s.description.slice(0, 220) + "…" : s.description;
+    return `<button class="tile" data-i="${i}"><h3>${esc(s.name)}</h3><p>${esc(d)}</p></button>`;
+  }).join("");
+  list.querySelectorAll(".tile").forEach((b) => b.onclick = () => pickScenario(+b.dataset.i));
+}
+function pickScenario(i) {
+  S.scenario = S.scenarios[i]; S.target = null; S.info = null; S.humans = new Set();
+  document.querySelectorAll("#scenario-list .tile").forEach((b) => b.classList.toggle("selected", +b.dataset.i === i));
+  $("step-variant").classList.remove("hidden"); $("step-actors").classList.add("hidden"); $("frame").innerHTML = "";
+  const v = $("variant-list");
+  v.innerHTML = S.scenario.targets.map((t, j) => `<button class="chip-btn" data-j="${j}">${esc(t.label)}</button>`).join("");
+  v.querySelectorAll(".chip-btn").forEach((b) => b.onclick = () => pickTarget(+b.dataset.j));
+  loadRuns();
+  if (S.scenario.targets.length === 1) pickTarget(0);
+}
+async function loadRuns() {
+  try {
+    const runs = (await api("/api/runs?scenario=" + encodeURIComponent(S.scenario.id))).runs;
+    $("runs-wrap").classList.toggle("hidden", !runs.length);
+    $("run-list").innerHTML = runs.slice(0, 6).map((r) => {
+      const n = r.completed_turns || 0;
+      return `<button class="run-row" data-run="${esc(r.run_dir)}"><span class="mono">${esc(r.name)}</span><span>${n} turn${n === 1 ? "" : "s"} played</span><span class="spacer"></span><span class="label">Continue →</span></button>`;
+    }).join("");
+    $("run-list").querySelectorAll(".run-row").forEach((b) => b.onclick = () => openGame(b.dataset.run));
+  } catch (e) { /* listing earlier games is optional */ }
+}
+async function pickTarget(j) {
+  S.target = S.scenario.targets[j].path; S.humans = new Set();
+  document.querySelectorAll("#variant-list .chip-btn").forEach((b) => b.classList.toggle("selected", +b.dataset.j === j));
+  clearError();
+  try { S.info = await api("/api/target?path=" + encodeURIComponent(S.target)); }
+  catch (e) { showError(e.message); return; }
+  $("frame").innerHTML =
+    `<div><span class="label">Starts</span><b>${esc(S.info.start_date)}</b></div>` +
+    `<div><span class="label">Each turn</span><b>${esc(S.info.time_scale.replace(/ per turn$/, ""))}</b></div>` +
+    `<div><span class="label">Turns</span><b>${S.info.max_turns}</b></div>` +
+    `<div><span class="label">Actors</span><b>${S.info.actors.length}</b></div>`;
+  $("step-actors").classList.remove("hidden");
+  renderActors();
+}
+function renderActors() {
+  const list = $("actor-list");
+  list.innerHTML = S.info.actors.map((a) => {
+    const on = S.humans.has(a.id);
+    return `<button class="tile actor ${on ? "selected" : ""}" data-id="${esc(a.id)}"><span class="check">${on ? "✓" : ""}</span><h3>${esc(a.name)}</h3><p>${esc(a.description)}</p><span class="label role" style="color:${on ? "var(--accent)" : "var(--faint)"}">${on ? "Human player" : "Played by the model"}</span></button>`;
+  }).join("");
+  list.querySelectorAll(".tile").forEach((b) => b.onclick = () => {
+    const id = b.dataset.id;
+    if (S.humans.has(id)) S.humans.delete(id); else S.humans.add(id);
+    renderActors();
+  });
+  const n = S.humans.size;
+  $("start-btn").disabled = n === 0;
+  $("start-hint").textContent = n === 0 ? "Choose at least one actor." :
+    `${n} human player${n === 1 ? "" : "s"}, ${S.info.actors.length - n} played by the model.`;
+}
+$("start-btn").onclick = async () => {
+  clearError();
+  try {
+    const { job } = await api("/api/prepare", { target: S.target, human_actors: [...S.humans] });
+    const res = await waitJob(job, "New game", "Setting the scene",
+      "The model rolls the first half year's events and writes the options for each human player. This takes about a minute.");
+    if (res) openGame(res.run_dir);
+  } catch (e) { showError(e.message); }
+};
+
+/* ---------- Background jobs ---------- */
+async function waitJob(jobId, label, title, text) {
+  $("overlay-label").textContent = label; $("overlay-title").textContent = title; $("overlay-text").textContent = text;
+  $("joblog").innerHTML = ""; $("timer").textContent = "0:00"; $("overlay").classList.remove("hidden");
+  const t0 = Date.now();
+  const tick = setInterval(() => {
+    const s = Math.floor((Date.now() - t0) / 1000);
+    $("timer").textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+  }, 500);
+  try {
+    for (;;) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const job = await api("/api/job?id=" + encodeURIComponent(jobId));
+      $("joblog").innerHTML = job.log.map((l) => "› " + esc(l)).join("<br>");
+      $("joblog").scrollTop = 1e6;
+      if (job.status === "done") return job.result;
+      if (job.status === "error") throw new Error(job.error);
+    }
+  } finally { clearInterval(tick); $("overlay").classList.add("hidden"); }
+}
+
+/* ---------- Game ---------- */
+async function openGame(runDir) {
+  clearError();
+  S.run = runDir; history.replaceState(null, "", "#run=" + encodeURIComponent(runDir));
+  $("setup").classList.add("hidden"); $("game").classList.remove("hidden");
+  await refreshGame();
+}
+async function refreshGame(preferOutcome) {
+  try {
+    S.game = await api("/api/game?run=" + encodeURIComponent(S.run));
+    S.history = await api("/api/history?run=" + encodeURIComponent(S.run));
+  } catch (e) { showError(e.message); return; }
+  const g = S.game;
+  $("game-title").textContent = g.scenario_name;
+  if (g.pending_turn && !preferOutcome) return showTurn(g.pending_turn);
+  const last = g.completed_turns || 0;
+  if (last > 0) return showTurn(last);
+  if (!g.finished) return prepareNext();
+}
+async function prepareNext() {
+  clearError();
+  try {
+    const { job } = await api("/api/prepare", { target: S.run });
+    await waitJob(job, "Next half year", "Preparing the briefing", "The model rolls this half year's events and writes the options.");
+    await refreshGame();
+  } catch (e) { showError(e.message); }
+}
+async function showTurn(n) {
+  try { S.payload = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n}`); }
+  catch (e) { showError(e.message); return; }
+  S.turn = n;
+  if (!S.payload.resolved) {
+    S.picks = JSON.parse(sessionStorage.getItem(pickKey()) || "{}");
+    S.tab = "briefing";
+  } else {
+    S.tab = "outcome";
+  }
+  render();
+  window.scrollTo({ top: 0 });
+}
+function pickKey() { return "picks:" + S.run + ":" + S.turn; }
+function humanIds() { return S.payload && S.payload.menus ? Object.keys(S.payload.menus) : []; }
+function periodOf(n) { return (S.game.periods || {})[String(n)] || ("Turn " + n); }
+function isFinal() { return S.game.finished && S.turn === (S.game.completed_turns || 0); }
+
+function render() {
+  const g = S.game, p = S.payload, resolved = p.resolved, humans = humanIds();
+  const done = g.completed_turns || 0;
+
+  let pips = "";
+  for (let i = 1; i <= g.max_turns; i++) {
+    const cls = i <= done ? "done" : (i === g.pending_turn ? "current" : "");
+    pips += `<button class="pip ${cls} ${i === S.turn ? "viewing" : ""}" data-t="${i}" title="Turn ${i}: ${esc(periodOf(i))}"></button>`;
+  }
+  $("turntrack").innerHTML = pips;
+  $("turntrack").querySelectorAll(".pip.done, .pip.current").forEach((b) => b.onclick = () => showTurn(+b.dataset.t));
+  const chip = $("period-chip");
+  chip.textContent = `Turn ${S.turn} / ${g.max_turns} · ${periodOf(S.turn)}`;
+  chip.classList.remove("hidden");
+
+  const tabs = [];
+  if (!resolved) {
+    tabs.push({ id: "briefing", label: "Briefing" });
+    for (const id of humans) tabs.push({ id, label: p.menus[id].actor_name, dot: true, ready: !!S.picks[id] });
+  } else {
+    tabs.push({ id: "outcome", label: isFinal() ? "Final outcome" : "Outcome" });
+    if (isFinal()) tabs.push({ id: "course", label: "Course of the game" });
+  }
+  if (!tabs.find((t) => t.id === S.tab)) S.tab = tabs[0].id;
+  $("tabs").innerHTML = tabs.map((t) =>
+    `<button class="tab ${t.id === S.tab ? "active" : ""}" data-tab="${esc(t.id)}">${t.dot ? `<span class="dot ${t.ready ? "ready" : ""}"></span>` : ""}${esc(t.label)}</button>`).join("");
+  $("tabs").querySelectorAll(".tab").forEach((b) => b.onclick = () => { S.tab = b.dataset.tab; render(); });
+
+  const panel = $("panel");
+  if (S.tab === "briefing") panel.innerHTML = renderBriefing();
+  else if (S.tab === "outcome") panel.innerHTML = renderOutcome();
+  else if (S.tab === "course") panel.innerHTML = renderCourse();
+  else panel.innerHTML = renderActor(S.tab);
+  bindPanel();
+
+  const bar = $("commandbar"), btn = $("resolve-btn");
+  bar.classList.remove("hidden");
+  if (!resolved) {
+    updateReady();
+    btn.textContent = "Resolve the half year";
+    btn.onclick = resolveTurn;
+  } else if (S.turn === done && !isFinal()) {
+    $("ready-list").innerHTML = `<span class="ok">${esc(periodOf(S.turn))} resolved</span>`;
+    btn.textContent = "Continue to " + periodOf(S.turn + 1); btn.disabled = false;
+    btn.onclick = () => g.pending_turn ? showTurn(g.pending_turn) : prepareNext();
+  } else if (S.turn < done) {
+    $("ready-list").innerHTML = `<span>Looking back at ${esc(periodOf(S.turn))}</span>`;
+    btn.textContent = "Back to the current turn"; btn.disabled = false;
+    btn.onclick = () => refreshGame();
+  } else {
+    bar.classList.add("hidden");
+  }
+  renderMetrics();
+}
+
+function eventsHtml(events) {
+  if (!events.length) return '<p class="hint">No special events.</p>';
+  return '<div class="events">' + events.map((e) => {
+    const isNew = /\(new development\)/.test(e.title);
+    const title = e.title.replace(/\s*\(new development\)/, "");
+    return `<div class="event ${isNew ? "new" : ""}"><h4>${inline(title)}${isNew ? '<span class="label tag">New development</span>' : ""}</h4>${e.text ? `<p>${inline(e.text)}</p>` : ""}</div>`;
+  }).join("") + "</div>";
+}
+function renderBriefing() {
+  const sh = parseSheet(S.payload.briefing_md);
+  const first = S.turn === 1;
+  const humans = humanIds();
+  const next = humans.map((id) => `<button class="btn-ghost" data-goto="${esc(id)}">${esc(S.payload.menus[id].actor_name)}: your options →</button>`).join("");
+  return `<div class="panel-head"><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>
+    <div class="section-label label">Events this half year</div>${eventsHtml(sh.events)}
+    <div class="section-label label">${first ? "The situation" : "What has happened"}</div><div class="prose">${md(sh.narrative)}</div>
+    <div class="actions-row" style="margin-top:26px">${next}</div>`;
+}
+function renderActor(id) {
+  const m = S.payload.menus[id];
+  const pick = S.picks[id] || "";
+  const isNum = /^\d+$/.test(pick);
+  const opts = m.options.map((o) =>
+    `<button class="option ${isNum && +pick === o.index ? "selected" : ""}" data-opt="${o.index}"><span class="num">${o.index}</span><span><h4>${esc(o.title)}</h4><p>${esc(o.text)}</p></span></button>`).join("");
+  const own = !isNum && pick ? pick : "";
+  const chosen = isNum ? (m.options.find((o) => o.index === +pick) || {}).title : (own ? "your own move" : "");
+  return `<div class="panel-head"><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>
+    <p class="actor-intro">Choose one option, or write a move of your own. The other actors decide at the same time.</p>
+    <div class="options">${opts}</div>
+    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div><textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this half year…">${esc(own)}</textarea></div>
+    <div class="choice-line" id="choice-line">${chosen ? `Chosen: <b>${esc(chosen)}</b>` : "No choice yet."}</div>`;
+}
+function renderOutcome() {
+  const sh = parseSheet(S.payload.outcome_md);
+  const moved = metricsAt(S.turn).filter((d) => Math.abs(d.delta) >= 1 && !isFlag(d))
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 6);
+  const movedHtml = moved.length ? '<div class="card-grid">' + moved.map((d) =>
+    `<div class="card"><div class="metric-top"><span class="metric-name">${esc(d.name)}</span><span class="metric-val">${fmt(d.value, d)}</span>${deltaHtml(d.delta)}</div></div>`).join("") + "</div>"
+    : '<p class="hint">No measure moved noticeably.</p>';
+  const final = isFinal();
+  return `<div class="panel-head"><div class="label">${final ? "Final outcome" : "Outcome"} · ${esc(periodOf(S.turn))}</div><h2>${final ? "How it ended" : "What the half year brought"}</h2></div>
+    ${movesHtml()}
+    <div class="section-label label">What happened</div><div class="prose">${md(sh.narrative)}</div>
+    <div class="section-label label">Biggest shifts</div>${movedHtml}
+    <div class="section-label label">Events this half year</div>${eventsHtml(sh.events)}`;
+}
+function actorName(id) {
+  const a = (S.game.actors || []).find((x) => x.id === id);
+  return a ? a.name : id;
+}
+function movesHtml() {
+  const moves = S.payload.moves || {};
+  const ids = Object.keys(moves);
+  if (!ids.length) return "";
+  const human = ids.filter((id) => moves[id].human);
+  const others = ids.filter((id) => !moves[id].human);
+  const mine = human.map((id) => moves[id].actions.map((a) =>
+    `<div class="move"><div class="label who">${esc(actorName(id))}</div><h4>${esc(/^chosen action$/i.test(a.title) ? "Your own move" : a.title)}</h4>${a.text ? `<p>${esc(a.text)}</p>` : ""}</div>`).join("")).join("");
+  const rest = others.map((id) =>
+    `<div class="other"><div class="label who">${esc(actorName(id))}</div><ul>${moves[id].actions.map((a) =>
+      `<li><b>${esc(a.title)}</b>${a.text ? ". " + esc(a.text.length > 260 ? a.text.slice(0, 260) + "…" : a.text) : ""}</li>`).join("")}</ul></div>`).join("");
+  return (human.length ? `<div class="section-label label">${human.length === 1 ? "Your move" : "Your moves"}</div><div class="moves">${mine}</div>` : "") +
+    (others.length ? `<details class="others"><summary>What the other actors did, behind the scenes</summary>${rest}</details>` : "");
+}
+function renderCourse() {
+  const cards = S.history.metrics.map((m) =>
+    `<div class="card"><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(m.values[m.values.length - 1], m)}</span></div>${isFlag(m) ? "" : spark(m.values, m, 218, 56, true)}<div class="metric-ref">${esc(m.reference)}</div></div>`).join("");
+  return `<div class="panel-head"><div class="label">After ${S.game.completed_turns} turns</div><h2>The course of the game</h2></div>
+    <p class="actor-intro">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
+    <div class="card-grid" style="margin-top:20px">${cards}</div>`;
+}
+function bindPanel() {
+  document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
+  document.querySelectorAll(".option").forEach((b) => b.onclick = () => { S.picks[S.tab] = String(b.dataset.opt); savePicks(); render(); });
+  const ta = $("own-move");
+  if (!ta) return;
+  ta.oninput = () => {
+    const v = ta.value.trim();
+    if (v) S.picks[S.tab] = v;
+    else if (!/^\d+$/.test(S.picks[S.tab] || "")) delete S.picks[S.tab];
+    savePicks();
+    if (v) document.querySelectorAll(".option").forEach((o) => o.classList.remove("selected"));
+    ta.parentElement.classList.toggle("selected", !!v);
+    $("choice-line").innerHTML = v ? "Chosen: <b>your own move</b>" : "No choice yet.";
+    updateReady();
+  };
+}
+function savePicks() { sessionStorage.setItem(pickKey(), JSON.stringify(S.picks)); }
+function updateReady() {
+  const humans = humanIds();
+  $("ready-list").innerHTML = humans.map((id) => `<span class="${S.picks[id] ? "ok" : ""}">${esc(S.payload.menus[id].actor_name)}</span>`).join("");
+  $("resolve-btn").disabled = !humans.every((id) => S.picks[id]);
+  document.querySelectorAll(".tab").forEach((t) => {
+    const dot = t.querySelector(".dot");
+    if (dot) dot.classList.toggle("ready", !!S.picks[t.dataset.tab]);
+  });
+}
+async function resolveTurn() {
+  clearError();
+  try {
+    const { job } = await api("/api/resolve", { run: S.run, turn: S.turn, picks: S.picks });
+    await waitJob(job, "Resolving " + periodOf(S.turn), "The other actors are moving",
+      "The model plays the other actors, works out what the half year brings and prepares the next briefing. This usually takes one to two minutes.");
+    sessionStorage.removeItem(pickKey());
+    await refreshGame(true);
+  } catch (e) { showError(e.message); }
+}
+
+/* ---------- Metrics ---------- */
+function isFlag(m) { return m.unit === "flag" && m.min === 0 && m.max === 1; }
+function fmt(v, m) {
+  if (isFlag(m)) return v >= 1 ? "YES" : "No";
+  if (/^(percent|%)$/i.test(m.unit || "")) return Math.round(v) + "%";
+  return String(Math.round(v * 10) / 10);
+}
+function deltaHtml(d) {
+  if (Math.abs(d) < 0.5) return '<span class="metric-delta">–</span>';
+  return `<span class="metric-delta ${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${Math.abs(d).toFixed(0)}</span>`;
+}
+/* Index into each metric's values: 0 is the start, n is after turn n. */
+function idx(n) { return Math.max(0, Math.min(n, S.history.metrics[0].values.length - 1)); }
+function metricsAt(n) {
+  const i = idx(n);
+  return S.history.metrics.map((m) => ({ ...m, value: m.values[i], delta: i > 0 ? m.values[i] - m.values[i - 1] : 0 }));
+}
+function spark(vals, m, w, h, dots) {
+  if (vals.length < 2) return "";
+  const lo = m.min, hi = m.max === m.min ? m.min + 1 : m.max;
+  const slots = Math.max((S.game && S.game.max_turns) || vals.length - 1, vals.length - 1);
+  const step = w / slots;
+  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 6);
+  const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const marks = dots ? vals.map((v, i) => `<circle cx="${(i * step).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" fill="#dbe1ea"/>`).join("") : "";
+  const base = dots ? `<line x1="0" x2="${w}" y1="${h - 1}" y2="${h - 1}" stroke="#252d3a"/>` : "";
+  return `<svg width="${w}" height="${h}" viewBox="-3 0 ${w + 6} ${h}" preserveAspectRatio="none">${base}<polyline points="${pts}" fill="none" stroke="#e3a83c" stroke-width="1.6"/>${marks}</svg>`;
+}
+function renderMetrics() {
+  const n = S.payload.resolved ? S.turn : S.turn - 1;
+  const i = idx(n);
+  $("situation-when").textContent = i === 0 ? "At the start" : "After turn " + i;
+  $("metrics").innerHTML = metricsAt(n).map((m) => {
+    const flag = isFlag(m);
+    const pct = Math.max(0, Math.min(100, ((m.value - m.min) / ((m.max - m.min) || 1)) * 100));
+    return `<div class="metric ${flag && m.value >= 1 ? "flag-on" : ""}" title="${esc(m.reference)}">
+      <div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(m.value, m)}</span>${flag ? "" : deltaHtml(m.delta)}</div>
+      ${flag ? "" : `<div class="metric-bar"><i style="width:${pct}%"></i></div>`}</div>`;
+  }).join("");
+}
+
+$("home").onclick = () => loadSetup();
+(function boot() {
+  const m = location.hash.match(/run=([^&]+)/);
+  if (m) openGame(decodeURIComponent(m[1])); else loadSetup();
+})();
+</script>
+</body>
+</html>
+"""
