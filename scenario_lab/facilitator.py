@@ -20,6 +20,7 @@ import itertools
 import json
 import random
 import re
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -110,7 +111,23 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "finished": is_game_over(run_path, scenario.config.max_turns),
         "human_actors": _human_actors(run_path),
         "periods": _turn_periods(scenario, scenario.config.max_turns),
+        "turn_unit": turn_unit(str(scenario.config.time_scale or "")),
     }
+
+
+def turn_unit(time_scale: str) -> str:
+    """What one turn is called in the player view: "half year", "year", "turn"."""
+    m = re.match(r"\s*(\d+)\s*(day|week|month|year)s?\b", time_scale.lower())
+    if not m:
+        return "turn"
+    n, unit = int(m.group(1)), m.group(2)
+    if unit == "month":
+        named = {1: "month", 3: "quarter", 6: "half year", 12: "year"}
+        if n in named:
+            return named[n]
+    if n == 1:
+        return unit
+    return f"{n} {unit}s"
 
 
 def _human_actors(run_path: Path) -> list[str]:
@@ -156,6 +173,7 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
         "resolved": resolved,
         "outcome_md": read_outcome(run_path, turn) if resolved else "",
         "moves": turn_moves(run_path, turn, list(menus or {})) if resolved else {},
+        "events": turn_events(run_path, turn),
         "menus": (
             {
                 aid: {
@@ -233,6 +251,40 @@ def turn_moves(run_path: Path, turn: int, human_ids: list[str]) -> dict[str, Any
             continue
         moves[path.stem] = {"human": path.stem in human_ids, "actions": actions}
     return moves
+
+
+def turn_events(run_path: Path, turn: int) -> list[dict[str, Any]]:
+    """The turn's events: card title, general description, in-world text."""
+    from .actor_sampling import load_triggered_events
+    from .event_flavour import describe_events, read_event_texts
+
+    try:
+        triggered = load_triggered_events(run_path, turn, required=False) or []
+    except ValueError:
+        return []
+    if not triggered:
+        return []
+    scenario, _ = open_live_state(run_path, 1)
+    texts = read_event_texts(run_path, turn)
+    events = describe_events(scenario, triggered)
+    for event in events:
+        item = texts.get(event["id"], {})
+        event["headline"] = item.get("headline", "")
+        event["text"] = item.get("text", "")
+    return events
+
+
+def write_event_texts(run_dir: str, turn: int, log: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+    """Generate the in-world event texts for a turn; never raises on model errors."""
+    from .event_flavour import generate_event_texts
+
+    try:
+        texts = generate_event_texts(Path(run_dir), turn, llm_client=LLM_CLIENT, log=log)
+    except Exception as e:  # display-only: fall back to the general descriptions
+        if log is not None:
+            log(f"Could not write the news items ({e}); showing the event cards as they are.")
+        texts = {}
+    return {"run_dir": run_dir, "turn": turn, "count": len(texts)}
 
 
 def validate_picks(run_dir: str, turn: int, picks: dict[str, str]) -> dict[str, str]:
@@ -347,6 +399,7 @@ def prepare_turn(
     )
     for menu in menus.values():
         emit(f"  {menu.actor_name}: {len(menu.options)} options")
+    write_event_texts(str(run_dir), turn, log=emit)
     return {"run_dir": str(run_dir), "turn": turn}
 
 
@@ -364,7 +417,6 @@ def resolve_turn(
         if log is not None:
             log(msg)
 
-    emit(f"Resolving turn {turn} from team picks (waiting for the model)...")
     result = run_resolve_turn(
         Path(run_dir),
         turn,
@@ -374,6 +426,9 @@ def resolve_turn(
         llm_client=LLM_CLIENT,
     )
     emit(f"Turn {result.turn} resolved.")
+    next_turn = newest_pending_turn(Path(run_dir))
+    if next_turn is not None and next_turn > turn:
+        write_event_texts(run_dir, next_turn, log=emit)
     state = game_state(run_dir)
     return {
         "run_dir": str(Path(run_dir)),
@@ -549,6 +604,54 @@ def _run_lock(key: str) -> threading.Lock:
         return lock
 
 
+class _JobStdout:
+    """Copies what the engine prints during a job into that job's log.
+
+    The engine reports progress with print() – which actor is deciding, which
+    Game Master step is running – from the job's thread and from worker
+    threads it starts, so lines go to the most recently started running job.
+    Everything is still written to the real stdout as before.
+    """
+
+    def __init__(self, real: Any) -> None:
+        self.real = real
+        self._buffer = ""
+        self._lock = threading.Lock()
+
+    def write(self, text: str) -> int:
+        self.real.write(text)
+        with self._lock:
+            self._buffer += text
+            *lines, self._buffer = self._buffer.split("\n")
+        for line in lines:
+            line = line.strip()
+            if line:
+                _append_to_active_job(line)
+        return len(text)
+
+    def flush(self) -> None:
+        self.real.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+_ACTIVE_JOBS: list[str] = []
+
+
+def _append_to_active_job(line: str) -> None:
+    with _JOBS_LOCK:
+        if _ACTIVE_JOBS:
+            job = _JOBS.get(_ACTIVE_JOBS[-1])
+            if job is not None and job["log"][-1:] != [line]:
+                job["log"].append(line)
+
+
+def _install_stdout_capture() -> None:
+    if not isinstance(sys.stdout, _JobStdout):
+        sys.stdout = _JobStdout(sys.stdout)
+
+
 def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
     """Run fn in a background thread; the frontend polls /api/job?id=."""
     job_id = f"job-{next(_JOB_SEQ)}"
@@ -567,6 +670,8 @@ def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
             _JOBS[job_id]["log"].append(msg)
 
     def work() -> None:
+        with _JOBS_LOCK:
+            _ACTIVE_JOBS.append(job_id)
         try:
             result = fn(append)
             with _JOBS_LOCK:
@@ -581,6 +686,10 @@ def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
             with _JOBS_LOCK:
                 _JOBS[job_id]["error"] = f"Unexpected error: {e}"
                 _JOBS[job_id]["status"] = "error"
+        finally:
+            with _JOBS_LOCK:
+                if job_id in _ACTIVE_JOBS:
+                    _ACTIVE_JOBS.remove(job_id)
 
     threading.Thread(target=work, daemon=True).start()
     return job_id
@@ -722,6 +831,15 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                 lock_key = f"prepare:{target}"
                 job_id = submit_job("prepare", lambda log: _locked(lock_key, log, params))
                 self._send_json({"job": job_id})
+            elif parsed.path == "/api/event-texts":
+                run = body.get("run")
+                turn = body.get("turn")
+                if not run or turn is None:
+                    self._send_json({"error": "Missing 'run' or 'turn'."}, status=400)
+                    return
+                r, t = str(run), int(turn)
+                job_id = submit_job("event-texts", lambda log: write_event_texts(r, t, log=log))
+                self._send_json({"job": job_id})
             elif parsed.path == "/api/resolve":
                 run = body.get("run")
                 turn = body.get("turn")
@@ -787,6 +905,7 @@ def create_server(
     port: int = 8000, host: str = "127.0.0.1", scenarios_dir: Optional[Path] = None
 ) -> HTTPServer:
     """Build (not yet serve) the facilitator server; tests use port 0."""
+    _install_stdout_capture()
     server = HTTPServer((host, port), FacilitatorHandler)
     server.scenarios_dir = scenarios_root(scenarios_dir)  # type: ignore[attr-defined]
     return server

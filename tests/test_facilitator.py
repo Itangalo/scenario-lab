@@ -392,3 +392,93 @@ def test_resolved_turn_payload_lists_moves(prepared_game):
     assert all(m["human"] for m in moves.values())
     assert moves["us-gov"]["actions"][0]["title"] == "Sign the accord"
     assert turn_payload(prepared_game, 2)["moves"] == {}
+
+
+def test_turn_unit_names_the_turn_length():
+    from scenario_lab.facilitator import turn_unit
+
+    assert turn_unit("6 months per turn") == "half year"
+    assert turn_unit("1 year per turn") == "year"
+    assert turn_unit("3 months per turn") == "quarter"
+    assert turn_unit("2 weeks per turn") == "2 weeks"
+    assert turn_unit("1 day per turn") == "day"
+    assert turn_unit("whenever") == "turn"
+
+
+EVENT_TEXTS = json.dumps([
+    {"id": "science_windfall", "headline": "Lab model cracks a decades-old protein puzzle",
+     "text": "Researchers credit an AI system with the result."},
+    {"id": "not_triggered", "headline": "Ignored", "text": "Not an event this turn."},
+])
+
+
+def _with_events(run_dir: str, turn: int, events: list[dict]) -> None:
+    path = Path(run_dir) / f"turn-{turn:02d}" / "1-events.json"
+    path.write_text(json.dumps(events))
+
+
+def test_event_texts_are_written_and_shown(prepared_game, monkeypatch):
+    from scenario_lab.facilitator import write_event_texts
+
+    _with_events(prepared_game, 1, [
+        {"id": "science_windfall", "probability": 0.3},
+        {"id": "emergent_odd_weather", "emergent": True, "description": "A strange storm season."},
+    ])
+    before = turn_payload(prepared_game, 1)["events"]
+    assert [e["emergent"] for e in before] == [False, True]
+    assert before[0]["headline"] == "" and before[0]["description"]
+    assert before[1]["title"] == "Odd weather" and before[1]["description"] == "A strange storm season."
+
+    mock = _live_mock()
+    mock.responses["write the in-world item players read"] = EVENT_TEXTS
+    monkeypatch.setattr(fac, "LLM_CLIENT", mock)
+    logged: list[str] = []
+    result = write_event_texts(prepared_game, 1, log=logged.append)
+    assert result["count"] == 1
+    assert any("news" in line for line in logged)
+    after = {e["id"]: e for e in turn_payload(prepared_game, 1)["events"]}
+    assert after["science_windfall"]["headline"].startswith("Lab model")
+    assert after["emergent_odd_weather"]["headline"] == ""
+    assert (Path(prepared_game) / "turn-01" / "live" / "event-texts.json").exists()
+
+
+def test_event_texts_failure_is_not_fatal(prepared_game, monkeypatch):
+    from scenario_lab.facilitator import write_event_texts
+
+    _with_events(prepared_game, 1, [{"id": "science_windfall", "probability": 0.3}])
+    mock = _live_mock()
+    mock.responses["write the in-world item players read"] = "no json here"
+    monkeypatch.setattr(fac, "LLM_CLIENT", mock)
+    logged: list[str] = []
+    assert write_event_texts(prepared_game, 1, log=logged.append)["count"] == 0
+    assert any("Could not write" in line for line in logged)
+    assert turn_payload(prepared_game, 1)["events"][0]["headline"] == ""
+
+
+def test_engine_prints_reach_the_job_log():
+    fac._install_stdout_capture()
+
+    def fn(log):
+        print("  … China (model-played, waiting)...")
+        return {"ok": True}
+
+    job_id = submit_job("test", fn)
+    for _ in range(100):
+        job = get_job(job_id)
+        if job["status"] == "done":
+            break
+        time.sleep(0.05)
+    assert "… China (model-played, waiting)..." in job["log"]
+
+
+def test_game_state_has_turn_unit(prepared_game):
+    assert game_state(prepared_game)["turn_unit"] == "year"
+
+
+def test_card_text_drops_game_master_instructions():
+    from scenario_lab.event_flavour import card_text
+
+    text = ("Researchers publish a method. Others reproduce it within weeks. "
+            "The Game Master may raise international_coordination by up to 10.")
+    assert card_text(text) == "Researchers publish a method. Others reproduce it within weeks."
+    assert card_text("Something good happens. Decide what it is from the world.") == "Something good happens."

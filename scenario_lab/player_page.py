@@ -76,7 +76,7 @@ button { font: inherit; cursor: pointer; }
 .wordmark span { font: 700 13px/1 var(--mono); letter-spacing: .22em; }
 .game-title { color: var(--muted); font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .turntrack { display: flex; align-items: center; gap: 6px; }
-.pip { width: 30px; height: 6px; background: var(--line-strong); border: 0; padding: 0; transition: background .2s; }
+.pip { width: 30px; height: 6px; background: var(--line-strong); border: 0; padding: 0; transition: background .2s; cursor: default; }
 .pip.done { background: var(--signal); cursor: pointer; }
 .pip.done:hover { background: #7fd3c4; }
 .pip.current { background: var(--accent); cursor: pointer; }
@@ -220,7 +220,8 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 .ready-list span.ok::before { content: "● "; color: var(--signal); }
 
 /* Situation panel */
-.side { position: sticky; top: 74px; }
+.side { position: sticky; top: 74px; max-height: calc(100vh - 92px); overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+.situation-head { position: sticky; top: 0; background: var(--panel); z-index: 1; }
 .situation { background: var(--panel); border: 1px solid var(--line); }
 .situation-head { padding: 14px 18px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: baseline; }
 .metric { padding: 9px 18px 10px; border-bottom: 1px solid var(--line); }
@@ -252,6 +253,41 @@ main { max-width: 1280px; margin: 0 auto; padding: 28px; }
 .joblog { font: 12.5px/1.6 var(--mono); color: var(--muted); max-height: 160px; overflow-y: auto; margin-top: 8px; }
 .timer { font: 600 13px var(--mono); color: var(--accent); }
 
+/* Event cards: in-world front, event card on the back */
+.flips { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.flip { perspective: 1400px; cursor: pointer; }
+.flip-inner { display: grid; transition: transform .55s cubic-bezier(.3,.7,.2,1); transform-style: preserve-3d; height: 100%; }
+.flip.flipped .flip-inner { transform: rotateY(180deg); }
+.face {
+  grid-area: 1 / 1; backface-visibility: hidden; -webkit-backface-visibility: hidden;
+  background: var(--panel-2); border: 1px solid var(--line); border-top: 3px solid var(--accent);
+  padding: 14px 16px 34px; position: relative;
+}
+.face.back { transform: rotateY(180deg); background: #1b1710; border-color: rgba(227,168,60,.35); border-top-color: var(--accent); }
+.flip.emergent .face.front { border-top-color: var(--signal); }
+.flip.emergent .face.back { background: #111c1b; border-color: rgba(95,183,168,.35); border-top-color: var(--signal); }
+.face h4 { margin: 8px 0 6px; font: 600 17px/1.3 var(--serif); }
+.face p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.face.front p { color: #c9d0da; }
+.face .turn-hint { position: absolute; left: 16px; bottom: 11px; color: var(--faint); }
+.flip:hover .turn-hint { color: var(--accent); }
+.flip.static { cursor: default; }
+.recap { border: 1px solid var(--line); background: var(--panel-2); padding: 16px 18px; margin-bottom: 6px; }
+.recap .moves { margin-top: 10px; }
+.linkish { background: none; border: 0; padding: 0; color: var(--accent); font: 600 12px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; }
+.linkish:hover { text-decoration: underline; }
+.toggle { display: flex; align-items: flex-start; gap: 12px; margin-top: 22px; cursor: pointer; max-width: 720px; }
+.toggle input { position: absolute; opacity: 0; }
+.toggle .box { flex: none; width: 36px; height: 20px; border: 1px solid var(--line-strong); background: var(--panel); position: relative; transition: background .15s; margin-top: 1px; }
+.toggle .box::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; background: var(--muted); transition: left .15s, background .15s; }
+.toggle input:checked + .box { background: var(--accent-dim); border-color: var(--accent); }
+.toggle input:checked + .box::after { left: 19px; background: var(--accent); }
+.toggle b { display: block; font-weight: 600; font-size: 14.5px; }
+.now { font: 600 17px/1.4 var(--sans); color: var(--text); margin: 4px 0 0; min-height: 24px; }
+.steps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
+.steps span { font: 11px/1 var(--mono); letter-spacing: .06em; padding: 5px 7px; border: 1px solid var(--line); color: var(--faint); }
+.steps span.done { color: var(--signal); border-color: rgba(95,183,168,.4); }
+.steps span.active { color: var(--accent); border-color: var(--accent-line); background: var(--accent-dim); }
 .banner { border: 1px solid var(--alert); background: var(--alert-dim); color: #f3c3bd; padding: 12px 16px; margin-bottom: 18px; }
 .moves { display: grid; gap: 10px; }
 .move { background: var(--panel-2); border-left: 3px solid var(--signal); padding: 12px 16px; }
@@ -316,6 +352,7 @@ footer a { color: var(--muted); }
         <button class="btn-primary" id="start-btn" disabled>Begin the game</button>
         <span class="hint" id="start-hint">Choose at least one actor.</span>
       </div>
+      <label class="toggle"><input type="checkbox" id="reveal-toggle"><span class="box"></span><span><b>Reveal the other actors' moves</b><span class="hint">After each turn, show what the model-played actors did behind the scenes. Off keeps players to what their real-world counterparts would know.</span></span></label>
     </div>
   </section>
 
@@ -327,7 +364,7 @@ footer a { color: var(--muted); }
         <div class="commandbar hidden" id="commandbar">
           <div class="ready-list" id="ready-list"></div>
           <div class="spacer"></div>
-          <button class="btn-primary" id="resolve-btn" disabled>Resolve the half year</button>
+          <button class="btn-primary" id="resolve-btn" disabled>Resolve</button>
         </div>
       </div>
       <aside class="side">
@@ -346,7 +383,10 @@ footer a { color: var(--muted); }
     <h2 id="overlay-title">The other actors are moving</h2>
     <p class="hint" id="overlay-text"></p>
     <div class="scan"></div>
-    <div class="actions-row" style="justify-content:space-between"><span class="label">Log</span><span class="timer" id="timer">0:00</span></div>
+    <div class="label">Now</div>
+    <div class="now" id="overlay-now">Starting…</div>
+    <div class="steps" id="overlay-steps"></div>
+    <div class="actions-row" style="justify-content:space-between;margin-top:18px"><span class="label">Log</span><span class="timer" id="timer">0:00</span></div>
     <div class="joblog" id="joblog"></div>
   </div>
 </div>
@@ -487,16 +527,73 @@ function renderActors() {
 $("start-btn").onclick = async () => {
   clearError();
   try {
+    const humans = S.info.actors.filter((a) => S.humans.has(a.id)).map((a) => a.name);
     const { job } = await api("/api/prepare", { target: S.target, human_actors: [...S.humans] });
     const res = await waitJob(job, "New game", "Setting the scene",
-      "The model rolls the first half year's events and writes the options for each human player. This takes about a minute.");
-    if (res) openGame(res.run_dir);
+      "The model rolls the opening events, writes the options for each human player and the news for the first briefing. This takes about a minute.",
+      prepareSteps(humans));
+    if (res) {
+      localStorage.setItem("reveal:" + res.run_dir, $("reveal-toggle").checked ? "1" : "0");
+      openGame(res.run_dir);
+    }
   } catch (e) { showError(e.message); }
 };
 
 /* ---------- Background jobs ---------- */
-async function waitJob(jobId, label, title, text) {
+/* Engine progress lines, as players should read them. */
+const PROGRESS = [
+  [/^Rolling events/, () => "Rolling the dice for this period's events"],
+  [/^… (.+): sampling/, (m) => `Drafting options for ${m[1]}`],
+  [/^… (.+): requesting options/, (m) => `Writing the options for ${m[1]}`],
+  [/^… (.+): retrying/, (m) => `Writing the options for ${m[1]} (second try)`],
+  [/^→ (.+): \d+ options/, (m) => `Options ready for ${m[1]}`],
+  [/^Resolving turn/, () => "Collecting the moves"],
+  [/^… (.+) \(model-played/, (m) => `${m[1]} is deciding`],
+  [/^→ (.+): model-played/, (m) => `${m[1]} has decided`],
+  [/^→ (.+): (option \d+|free text)/, (m) => `${m[1]}: your move is in`],
+  [/Updating metric rules/, () => "The Game Master reviews how the world works"],
+  [/Updating metrics and narrative/, () => "The Game Master works out what happened"],
+  [/Checking constitution/, () => "Checking the result for consistency"],
+  [/Summarizing the turn/, () => "Writing the record of the period"],
+  [/^Preparing turn \d+ menus/, () => "Preparing the next briefing"],
+  [/^Writing the news/, () => "Writing the news for the briefing"],
+  [/^Turn \d+ resolved/, () => "The period is resolved"],
+  [/^Done\.$/, () => "Done"],
+];
+function friendly(line) {
+  for (const [re, f] of PROGRESS) { const m = line.match(re); if (m) return f(m); }
+  return null;
+}
+function prepareSteps(humanNames) {
+  return [{ label: "Events", re: /^Rolling events/ }]
+    .concat(humanNames.map((n) => ({ label: "Options: " + n, re: new RegExp("^… " + reEsc(n) + ": (requesting|sampling)") })))
+    .concat([{ label: "News", re: /^Writing the news/ }]);
+}
+function resolveSteps() {
+  const humans = new Set(S.game.human_actors || []);
+  const steps = [{ label: "Moves", re: /^Resolving turn/ }];
+  for (const a of S.game.actors) if (!humans.has(a.id)) steps.push({ label: a.name, re: new RegExp("^… " + reEsc(a.name) + " \\(model-played") });
+  return steps.concat([
+    { label: "Rules", re: /Updating metric rules/ },
+    { label: "Game Master", re: /Updating metrics and narrative/ },
+    { label: "Record", re: /Summarizing the turn/ },
+    { label: "Next briefing", re: /^(Preparing turn|Rolling events)/ },
+    { label: "News", re: /^Writing the news/ },
+  ]);
+}
+function reEsc(t) { return t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); }
+function renderSteps(steps, log, finished) {
+  if (!steps || !steps.length) { $("overlay-steps").innerHTML = ""; return; }
+  let last = -1;
+  steps.forEach((st, i) => { if (log.some((l) => st.re.test(l))) last = Math.max(last, i); });
+  $("overlay-steps").innerHTML = steps.map((st, i) => {
+    const cls = finished || i < last ? "done" : (i === last ? "active" : "");
+    return `<span class="${cls}">${esc(st.label)}</span>`;
+  }).join("");
+}
+async function waitJob(jobId, label, title, text, steps) {
   $("overlay-label").textContent = label; $("overlay-title").textContent = title; $("overlay-text").textContent = text;
+  $("overlay-now").textContent = "Starting…"; renderSteps(steps, [], false);
   $("joblog").innerHTML = ""; $("timer").textContent = "0:00"; $("overlay").classList.remove("hidden");
   const t0 = Date.now();
   const tick = setInterval(() => {
@@ -507,8 +604,12 @@ async function waitJob(jobId, label, title, text) {
     for (;;) {
       await new Promise((r) => setTimeout(r, 1500));
       const job = await api("/api/job?id=" + encodeURIComponent(jobId));
-      $("joblog").innerHTML = job.log.map((l) => "› " + esc(l)).join("<br>");
+      const lines = job.log.map((l) => l.replace(/\s*\(waiting for the model\)/, "").replace(/\.\.\.$/, "…"));
+      $("joblog").innerHTML = lines.map((l) => "› " + esc(l)).join("<br>");
       $("joblog").scrollTop = 1e6;
+      const nice = job.log.map(friendly).filter(Boolean);
+      if (nice.length) $("overlay-now").textContent = nice[nice.length - 1];
+      renderSteps(steps, job.log, job.status === "done");
       if (job.status === "done") return job.result;
       if (job.status === "error") throw new Error(job.error);
     }
@@ -538,23 +639,48 @@ async function prepareNext() {
   clearError();
   try {
     const { job } = await api("/api/prepare", { target: S.run });
-    await waitJob(job, "Next half year", "Preparing the briefing", "The model rolls this half year's events and writes the options.");
+    await waitJob(job, "Next " + unit(), "Preparing the briefing", `The model rolls this ${unit()}'s events, writes the options and the news.`,
+      prepareSteps((S.game.human_actors || []).map(actorName)));
     await refreshGame();
   } catch (e) { showError(e.message); }
 }
 async function showTurn(n) {
   try { S.payload = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n}`); }
   catch (e) { showError(e.message); return; }
-  S.turn = n;
+  S.turn = n; S.prev = null;
   if (!S.payload.resolved) {
     S.picks = JSON.parse(sessionStorage.getItem(pickKey()) || "{}");
     S.tab = "briefing";
+    if (n > 1) {
+      try { S.prev = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n - 1}`); } catch (e) { S.prev = null; }
+    }
+    requestEventTexts(n);
   } else {
     S.tab = "outcome";
   }
   render();
   window.scrollTo({ top: 0 });
 }
+/* Older games have no in-world event texts yet: write them once, quietly. */
+async function requestEventTexts(n) {
+  const evs = S.payload.events || [];
+  const key = "texts:" + S.run + ":" + n;
+  if (!evs.length || evs.some((e) => e.headline || e.text) || S[key]) return;
+  S[key] = true; S.textsPending = true;
+  try {
+    const { job } = await api("/api/event-texts", { run: S.run, turn: n });
+    for (let i = 0; i < 120; i++) {
+      await new Promise((r) => setTimeout(r, 1500));
+      const st = await api("/api/job?id=" + encodeURIComponent(job));
+      if (st.status !== "running") break;
+    }
+    const fresh = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n}`);
+    if (S.turn === n && S.payload && !S.payload.resolved) { S.payload.events = fresh.events; S.textsPending = false; render(); }
+  } catch (e) { /* the general descriptions stay */ }
+  S.textsPending = false;
+}
+function unit() { return (S.game && S.game.turn_unit) || "turn"; }
+function revealed() { return localStorage.getItem("reveal:" + S.run) === "1"; }
 function pickKey() { return "picks:" + S.run + ":" + S.turn; }
 function humanIds() { return S.payload && S.payload.menus ? Object.keys(S.payload.menus) : []; }
 function periodOf(n) { return (S.game.periods || {})[String(n)] || ("Turn " + n); }
@@ -599,7 +725,7 @@ function render() {
   bar.classList.remove("hidden");
   if (!resolved) {
     updateReady();
-    btn.textContent = "Resolve the half year";
+    btn.textContent = "Resolve the " + unit();
     btn.onclick = resolveTurn;
   } else if (S.turn === done && !isFinal()) {
     $("ready-list").innerHTML = `<span class="ok">${esc(periodOf(S.turn))} resolved</span>`;
@@ -616,12 +742,36 @@ function render() {
 }
 
 function eventsHtml(events) {
-  if (!events.length) return '<p class="hint">No special events.</p>';
-  return '<div class="events">' + events.map((e) => {
-    const isNew = /\(new development\)/.test(e.title);
-    const title = e.title.replace(/\s*\(new development\)/, "");
-    return `<div class="event ${isNew ? "new" : ""}"><h4>${inline(title)}${isNew ? '<span class="label tag">New development</span>' : ""}</h4>${e.text ? `<p>${inline(e.text)}</p>` : ""}</div>`;
-  }).join("") + "</div>";
+  if (!events || !events.length) return '<p class="hint">No special events.</p>';
+  const pending = S.textsPending && !events.some((e) => e.headline || e.text);
+  const cards = events.map((e) => {
+    const kind = e.emergent ? "New development" : "Event";
+    const backText = e.emergent
+      ? `<p>Not one of the scenario's prepared events: the Game Master introduced it from the state of the world.</p>${e.card ? `<p style="margin-top:8px">${esc(e.card)}</p>` : ""}`
+      : `<p>${esc(e.card || e.description)}</p>`;
+    if (!(e.headline || e.text)) {
+      return `<div class="flip static ${e.emergent ? "emergent" : ""}"><div class="flip-inner"><div class="face"><div class="label">${kind} card</div><h4>${esc(e.title)}</h4>${backText}</div></div></div>`;
+    }
+    return `<div class="flip ${e.emergent ? "emergent" : ""}" title="Click to turn the card"><div class="flip-inner">
+      <div class="face front"><div class="label">${e.emergent ? "New development" : "News"}</div><h4>${esc(e.headline || e.title)}</h4><p>${esc(e.text)}</p><span class="label turn-hint">↻ ${kind} card</span></div>
+      <div class="face back"><div class="label">${kind} card</div><h4>${esc(e.title)}</h4>${backText}<span class="label turn-hint">↻ News</span></div>
+    </div></div>`;
+  }).join("");
+  return (pending ? '<p class="hint" style="margin:-4px 0 10px">Writing the news for these events…</p>' : "") + `<div class="flips">${cards}</div>`;
+}
+function recapHtml() {
+  const prev = S.prev;
+  if (!prev || !prev.resolved) return "";
+  const n = S.turn - 1;
+  const moves = prev.moves || {};
+  const mine = Object.keys(moves).filter((id) => moves[id].human).map((id) => moves[id].actions.map((a) =>
+    `<div class="move"><div class="label who">${esc(actorName(id))}</div>${/^chosen action$/i.test(a.title) ? `<h4>Your own move</h4><p>${esc(a.text)}</p>` : `<h4>${esc(a.title)}</h4>`}</div>`).join("")).join("");
+  const moved = metricsAt(n).filter((d) => Math.abs(d.delta) >= 1 && !isFlag(d))
+    .sort((a, b) => Math.abs(b.delta) - Math.abs(a.delta)).slice(0, 4);
+  const shifts = moved.length ? '<div class="card-grid" style="margin-top:10px">' + moved.map((d) =>
+    `<div class="card"><div class="metric-top"><span class="metric-name">${esc(d.name)}</span><span class="metric-val">${fmt(d.value, d)}</span>${deltaHtml(d.delta)}</div></div>`).join("") + "</div>" : "";
+  return `<div class="recap"><div class="actions-row" style="justify-content:space-between"><span class="label">Last ${esc(unit())} · ${esc(periodOf(n))}</span><button class="linkish" data-turn="${n}">Full outcome →</button></div>
+    ${mine ? `<div class="moves">${mine}</div>` : ""}${shifts}${othersHtml(moves)}</div>`;
 }
 function renderBriefing() {
   const sh = parseSheet(S.payload.briefing_md);
@@ -629,7 +779,8 @@ function renderBriefing() {
   const humans = humanIds();
   const next = humans.map((id) => `<button class="btn-ghost" data-goto="${esc(id)}">${esc(S.payload.menus[id].actor_name)}: your options →</button>`).join("");
   return `<div class="panel-head"><div class="label">Briefing · ${esc(periodOf(S.turn))}</div><h2>${first ? "The world as the game begins" : "Where things stand"}</h2></div>
-    <div class="section-label label">Events this half year</div>${eventsHtml(sh.events)}
+    ${recapHtml()}
+    <div class="section-label label">Events this ${esc(unit())}${(S.payload.events || []).some((e) => e.headline) ? " · click a card to turn it" : ""}</div>${eventsHtml(S.payload.events)}
     <div class="section-label label">${first ? "The situation" : "What has happened"}</div><div class="prose">${md(sh.narrative)}</div>
     <div class="actions-row" style="margin-top:26px">${next}</div>`;
 }
@@ -644,7 +795,7 @@ function renderActor(id) {
   return `<div class="panel-head"><div class="label">Your move · ${esc(periodOf(S.turn))}</div><h2>${esc(m.actor_name)}</h2></div>
     <p class="actor-intro">Choose one option, or write a move of your own. The other actors decide at the same time.</p>
     <div class="options">${opts}</div>
-    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div><textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this half year…">${esc(own)}</textarea></div>
+    <div class="own-move ${own ? "selected" : ""}"><div class="label">Or your own move</div><textarea id="own-move" placeholder="Describe what ${esc(m.actor_name)} does this ${esc(unit())}…">${esc(own)}</textarea></div>
     <div class="choice-line" id="choice-line">${chosen ? `Chosen: <b>${esc(chosen)}</b>` : "No choice yet."}</div>`;
 }
 function renderOutcome() {
@@ -655,11 +806,11 @@ function renderOutcome() {
     `<div class="card"><div class="metric-top"><span class="metric-name">${esc(d.name)}</span><span class="metric-val">${fmt(d.value, d)}</span>${deltaHtml(d.delta)}</div></div>`).join("") + "</div>"
     : '<p class="hint">No measure moved noticeably.</p>';
   const final = isFinal();
-  return `<div class="panel-head"><div class="label">${final ? "Final outcome" : "Outcome"} · ${esc(periodOf(S.turn))}</div><h2>${final ? "How it ended" : "What the half year brought"}</h2></div>
+  return `<div class="panel-head"><div class="label">${final ? "Final outcome" : "Outcome"} · ${esc(periodOf(S.turn))}</div><h2>${final ? "How it ended" : `What the ${esc(unit())} brought`}</h2></div>
     ${movesHtml()}
     <div class="section-label label">What happened</div><div class="prose">${md(sh.narrative)}</div>
     <div class="section-label label">Biggest shifts</div>${movedHtml}
-    <div class="section-label label">Events this half year</div>${eventsHtml(sh.events)}`;
+    <div class="section-label label">Events this ${esc(unit())}</div>${eventsHtml(S.payload.events)}`;
 }
 function actorName(id) {
   const a = (S.game.actors || []).find((x) => x.id === id);
@@ -673,11 +824,16 @@ function movesHtml() {
   const others = ids.filter((id) => !moves[id].human);
   const mine = human.map((id) => moves[id].actions.map((a) =>
     `<div class="move"><div class="label who">${esc(actorName(id))}</div><h4>${esc(/^chosen action$/i.test(a.title) ? "Your own move" : a.title)}</h4>${a.text ? `<p>${esc(a.text)}</p>` : ""}</div>`).join("")).join("");
+  return (human.length ? `<div class="section-label label">${human.length === 1 ? "Your move" : "Your moves"}</div><div class="moves">${mine}</div>` : "") +
+    othersHtml(moves);
+}
+function othersHtml(moves) {
+  const others = Object.keys(moves || {}).filter((id) => !moves[id].human);
+  if (!others.length || !revealed()) return "";
   const rest = others.map((id) =>
     `<div class="other"><div class="label who">${esc(actorName(id))}</div><ul>${moves[id].actions.map((a) =>
       `<li><b>${esc(a.title)}</b>${a.text ? ". " + esc(a.text.length > 260 ? a.text.slice(0, 260) + "…" : a.text) : ""}</li>`).join("")}</ul></div>`).join("");
-  return (human.length ? `<div class="section-label label">${human.length === 1 ? "Your move" : "Your moves"}</div><div class="moves">${mine}</div>` : "") +
-    (others.length ? `<details class="others"><summary>What the other actors did, behind the scenes</summary>${rest}</details>` : "");
+  return `<details class="others"><summary>What the other actors did, behind the scenes</summary>${rest}</details>`;
 }
 function renderCourse() {
   const cards = S.history.metrics.map((m) =>
@@ -688,6 +844,8 @@ function renderCourse() {
 }
 function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
+  document.querySelectorAll(".flip:not(.static)").forEach((c) => c.onclick = () => c.classList.toggle("flipped"));
+  document.querySelectorAll("[data-turn]").forEach((b) => b.onclick = () => showTurn(+b.dataset.turn));
   document.querySelectorAll(".option").forEach((b) => b.onclick = () => { S.picks[S.tab] = String(b.dataset.opt); savePicks(); render(); });
   const ta = $("own-move");
   if (!ta) return;
@@ -717,9 +875,10 @@ async function resolveTurn() {
   try {
     const { job } = await api("/api/resolve", { run: S.run, turn: S.turn, picks: S.picks });
     await waitJob(job, "Resolving " + periodOf(S.turn), "The other actors are moving",
-      "The model plays the other actors, works out what the half year brings and prepares the next briefing. This usually takes one to two minutes.");
+      `The model plays the other actors, works out what the ${unit()} brings and prepares the next briefing. This usually takes one to two minutes.`,
+      resolveSteps());
     sessionStorage.removeItem(pickKey());
-    await refreshGame(true);
+    await refreshGame();
   } catch (e) { showError(e.message); }
 }
 
