@@ -553,7 +553,7 @@ PLAYER_HTML = r"""<!DOCTYPE html>
       <div class="grid" id="scenario-list"></div>
     </div>
     <div class="step hidden" id="step-variant">
-      <div class="step-head"><span class="step-num">02</span><h2>Version</h2></div>
+      <div class="step-head"><span class="step-num">02</span><h2>Variant</h2></div>
       <div class="variant-row" id="variant-list"></div>
       <div class="frame" id="frame"></div>
       <div id="hygiene"></div>
@@ -1317,10 +1317,10 @@ function renderDebrief() {
     return `<div class="panel-head"><div><div class="label">Debrief</div><h2>Compared with simulations</h2></div></div><p class="hint">Reading the simulated runs…</p>`;
   }
   const sets = d.sets || [];
-  const setSel = `<label class="field" style="max-width:380px;margin:0"><span class="label">Compare with</span><select id="debrief-set"><option value="">${esc(d.matching.label)} (${d.matching.runs})</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === d.batch ? "selected" : ""}>${esc(x.label)} (${x.runs})</option>`).join("")}<option value="all" ${d.batch === "all" ? "selected" : ""}>All simulated runs, every version and model (${d.total_runs})</option></select></label>`;
+  const setSel = `<label class="field" style="max-width:380px;margin:0"><span class="label">Compare with</span><select id="debrief-set"><option value="">${esc(d.matching.label)} (${d.matching.runs})</option>${sets.map((x) => `<option value="${esc(x.id)}" ${x.id === d.batch ? "selected" : ""}>${esc(x.label)} (${x.runs})</option>`).join("")}<option value="all" ${d.batch === "all" ? "selected" : ""}>All simulated runs, every variant and model (${d.total_runs})</option></select></label>`;
   const head = `<div class="panel-head"><div><div class="label">Debrief · after ${d.turns} ${d.turns === 1 ? "turn" : "turns"}</div><h2>Compared with simulations</h2></div>${sets.length ? setSel : ""}</div>`;
   if (!d.runs) return head + (d.total_runs
-    ? `<p class="hint">No simulated run matches this choice. Pick another set above, or start a batch of this version from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`
+    ? `<p class="hint">No simulated run matches this choice. Pick another set above, or start a batch of this variant from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`
     : `<p class="hint">This scenario has no simulated runs to compare with yet. Start a batch from the <a href="/admin" style="color:var(--accent)">workshop desk</a>.</p>`);
   const legend = `<div class="band-legend"><span><i style="background:var(--band-outer)"></i>8 of 10 simulated runs</span><span><i style="background:var(--band-inner)"></i>middle half</span><span><i style="height:0;border-top:1.5px dashed var(--signal)"></i>median</span><span><i style="height:3px;background:var(--accent)"></i>this game</span></div>`;
   const cards = d.metrics.map((m) => {

@@ -264,7 +264,7 @@ async function showScenario() {
     <div class="section-label label">Actors</div><div class="card-grid">${actors}</div>
     <div class="section-label label">Measures</div><table class="plain"><thead><tr><th>Measure</th><th class="num">Start</th><th class="num">Range</th><th>Reference points</th></tr></thead><tbody>${metrics}</tbody></table>
     <div class="section-label label">Events (${info.events.length})</div><p class="hint" style="margin-top:-4px">These are the events a facilitator can add to a live game from the player view's Facilitator tools.</p><div class="card-grid">${events}</div>
-    <div class="section-label label">Live versions</div>${variants(info.live_variants, "live variants")}
+    <div class="section-label label">Live variants</div>${variants(info.live_variants, "live variants")}
     <div class="section-label label">Counterfactual variants</div>${variants(info.counterfactuals, "counterfactual variants")}
     <div class="section-label label">Settings</div>
     <div class="card-grid">
@@ -377,7 +377,7 @@ async function showBatches(keepForm) {
   const form = $("batch-form-wrap");
   const formHtml = `<div id="batch-form-wrap"><div class="section-label label">New batch</div>
     <p class="prose-small" style="margin-top:-4px">Runs the scenario many times with the model playing every actor, for comparing how outcomes spread and for the debrief view of live games. Above ${"$"}1 in estimated cost you are asked to confirm.</p>
-    <div class="row"><label class="field"><span class="label">Version</span><select id="b-target">${targets.map((t) => `<option value="${esc(t.path)}">${esc(t.label)}</option>`).join("")}</select></label>
+    <div class="row"><label class="field"><span class="label">Variant</span><select id="b-target">${targets.map((t) => `<option value="${esc(t.path)}">${esc(t.label)}</option>`).join("")}</select></label>
       <label class="field" style="max-width:130px"><span class="label">Runs</span><input type="number" id="b-repeat" min="1" max="500" value="10"></label>
       <label class="field" style="max-width:130px"><span class="label">Turns</span><input type="number" id="b-turns" min="1" placeholder="${info.time.max_turns}"></label>
       <label class="field" style="max-width:130px"><span class="label">At a time</span><input type="number" id="b-conc" min="1" max="16" value="4"></label>

@@ -875,7 +875,7 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
         sims = matching
     sets = [{k: v for k, v in g.items() if k != "_runs"} for g in groups]
     total = sum(g["runs"] for g in groups)
-    match_label = f"Same version and model as this game ({_version_label(game_version, scenario_dir)}, {game_model.split(':')[-1] or 'default model'})"
+    match_label = f"Same variant and model as this game ({_version_label(game_version, scenario_dir)}, {game_model.split(':')[-1] or 'default model'})"
 
     per_run: list[dict[int, dict[str, float]]] = []
     terminations = 0
