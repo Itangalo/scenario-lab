@@ -396,3 +396,12 @@ def test_both_pages_have_the_theme_toggle_and_light_palette():
         assert "prefers-color-scheme: light" in page
         # The stored choice is applied in <head>, before the page draws.
         assert page.index('localStorage.getItem("theme")') < page.index("<body>")
+
+
+def test_metric_charts_are_clickable_with_a_large_view():
+    from scenario_lab.player_page import PLAYER_HTML
+
+    assert 'id="chart-modal"' in PLAYER_HTML
+    assert 'data-chart="debrief:' in PLAYER_HTML and 'data-chart="course:' in PLAYER_HTML
+    # Full scale: the renderer reads the measure's own min and max, no zoom.
+    assert "const lo = c.min, hi = c.max === c.min ? c.min + 1 : c.max;" in PLAYER_HTML

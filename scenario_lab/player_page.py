@@ -461,6 +461,22 @@ table.plain { border-collapse: collapse; width: 100%; font-size: 13.5px; }
 table.plain td, table.plain th { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; vertical-align: top; }
 table.plain th { font: 600 11px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 table.plain td.num { text-align: right; font-family: var(--mono); white-space: nowrap; }
+.chartable { cursor: pointer; position: relative; transition: border-color .15s; }
+.chartable:hover, .chartable:focus-visible { border-color: var(--accent-line); outline: none; }
+.chartable::after { content: "\2197"; position: absolute; top: 10px; right: 12px; font-size: 12px; color: var(--faint); }
+.chartable:hover::after { color: var(--accent); }
+.chartable .metric-top { padding-right: 16px; }
+svg.chart text { font-family: var(--mono); fill: var(--faint); }
+.chart-box { width: min(1000px, 94vw); max-height: 92vh; overflow-y: auto; }
+.chart-wrap { position: relative; margin-top: 16px; }
+.chart-tip {
+  position: absolute; top: 8px; z-index: 2; pointer-events: none; min-width: 190px; max-width: 300px;
+  background: var(--panel); border: 1px solid var(--line-strong); padding: 10px 12px; font-size: 13px; line-height: 1.5;
+  box-shadow: 0 6px 18px rgba(0,0,0,.18);
+}
+.chart-tip b { font-weight: 600; }
+.chart-tip .k { color: var(--muted); }
+.chart-tip .v { font-family: var(--mono); color: var(--text); }
 .sharebar { position: relative; height: 6px; background: var(--line); width: 120px; display: inline-block; vertical-align: middle; }
 .sharebar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
 footer a { color: var(--muted); }
@@ -598,6 +614,14 @@ PLAYER_HTML = r"""<!DOCTYPE html>
     <div class="steps" id="overlay-steps"></div>
     <div class="actions-row" style="justify-content:space-between;margin-top:18px"><span class="label">Log</span><span class="timer" id="timer">0:00</span></div>
     <div class="joblog" id="joblog"></div>
+  </div>
+</div>
+
+<div class="overlay hidden" id="chart-modal">
+  <div class="overlay-box chart-box">
+    <div class="fac-head"><div><div class="label" id="chart-label"></div><h2 id="chart-title" style="margin-top:8px"></h2></div><button class="btn-ghost btn-small" id="chart-close">Close</button></div>
+    <div class="chart-wrap" id="chart-wrap"></div>
+    <div id="chart-notes"></div>
   </div>
 </div>
 
@@ -1140,14 +1164,17 @@ function othersHtml(moves) {
   return `<details class="others"><summary>What the other actors did, behind the scenes</summary>${rest}</details>`;
 }
 function renderCourse() {
-  const cards = S.history.metrics.map((m) =>
-    `<div class="card"><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(m.values[m.values.length - 1], m)}</span></div>${isFlag(m) ? "" : spark(m.values, m, 218, 56, true)}<div class="metric-ref">${esc(m.reference)}</div></div>`).join("");
+  const cards = S.history.metrics.map((m) => {
+    const chart = !isFlag(m);
+    return `<div class="card${chart ? " chartable" : ""}"${chart ? ` data-chart="course:${esc(m.id)}" tabindex="0" role="button" title="Larger chart, with values"` : ""}><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(m.values[m.values.length - 1], m)}</span></div>${chart ? chartSvg(courseSpec(m), 240, 110, false) : ""}<div class="metric-ref">${esc(m.reference)}</div></div>`;
+  }).join("");
   return `<div class="panel-head"><div><div class="label">After ${S.game.completed_turns} turns</div><h2>The course of the game</h2></div>${printTools("course")}</div>
     <p class="actor-intro">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
     <div class="card-grid" style="margin-top:20px">${cards}</div>`;
 }
 function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
+  bindCharts();
   const setSel = $("debrief-set");
   if (setSel) setSel.onchange = () => loadDebrief(setSel.value);
   document.querySelectorAll(".flip:not(.static)").forEach((c) => c.onclick = () => c.classList.toggle("flipped"));
@@ -1304,7 +1331,8 @@ function renderDebrief() {
       where = p >= 90 ? "Higher than almost all simulated runs" : p <= 10 ? "Lower than almost all simulated runs" :
         p >= 70 ? `Higher than most simulated runs (${p}%)` : p <= 30 ? `Lower than most simulated runs (${100 - p}% end higher)` : "Within the usual range";
     } else where = "No simulated run reached this turn";
-    return `<div class="card"><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(f.value, m)}</span></div>${isFlag(m) ? "" : bandChart(m, 236, 70)}<div class="metric-ref">${esc(where)}</div></div>`;
+    const chart = !isFlag(m);
+    return `<div class="card${chart ? " chartable" : ""}"${chart ? ` data-chart="debrief:${esc(m.id)}" tabindex="0" role="button" title="Larger chart, with values"` : ""}><div class="metric-top"><span class="metric-name">${esc(m.name)}</span><span class="metric-val">${fmt(f.value, m)}</span></div>${chart ? chartSvg(debriefSpec(m), 240, 118, false) : ""}<div class="metric-ref">${esc(where)}</div></div>`;
   }).join("");
   const term = d.terminations;
   const termLine = term.simulated || term.game ? `<p class="hint" style="margin-top:10px">Ended early (a termination condition such as a global catastrophe): ${term.simulated} of ${d.runs} simulated runs within ${d.turns} turns; this game ${term.game ? "<b style=\"color:var(--alert)\">did</b>" : "did not"}.</p>` : "";
@@ -1324,33 +1352,111 @@ async function loadDebrief(batch) {
   S.debriefLoading = false;
   if (S.tab === "debrief") { keepScroll(render); const b = $("debrief-replay"); if (b) b.onclick = () => openFac("replay"); }
 }
-function bandChart(m, w, h) {
-  const bands = m.bands.filter((b) => b.n);
-  const slots = Math.max(1, m.game.length - 1);
-  // Zoom to the data (with some air), so the spread is readable; never
-  // beyond the measure's own range.
-  const seen = m.game.concat(bands.flatMap((b) => [b.p10, b.p90]));
-  const span = (m.max - m.min) || 1;
-  let lo = Math.min(...seen), hi = Math.max(...seen);
-  const pad = Math.max((hi - lo) * 0.15, span * 0.05);
-  lo = Math.max(m.min, lo - pad); hi = Math.min(m.max, hi + pad);
-  if (hi <= lo) hi = lo + 1;
-  const x = (t) => (t / slots) * w;
-  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 6);
-  const area = (a, b) => bands.map((d) => `${x(d.turn).toFixed(1)},${y(d[a]).toFixed(1)}`).join(" ") + " " + bands.slice().reverse().map((d) => `${x(d.turn).toFixed(1)},${y(d[b]).toFixed(1)}`).join(" ");
-  const med = bands.map((d) => `${x(d.turn).toFixed(1)},${y(d.p50).toFixed(1)}`).join(" ");
-  const game = m.game.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const dots = m.game.map((v, i) => `<circle cx="${x(i).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" style="fill:var(--accent)"/>`).join("");
-  return `<svg width="${w}" height="${h}" viewBox="-3 0 ${w + 6} ${h}" preserveAspectRatio="none" style="display:block;margin-top:6px">
-    <line x1="0" x2="${w}" y1="${h - 1}" y2="${h - 1}" style="stroke:var(--line)"/>
-    ${bands.length > 1 ? `<polygon points="${area("p90", "p10")}" style="fill:var(--band-outer)"/><polygon points="${area("p75", "p25")}" style="fill:var(--band-inner)"/><polyline points="${med}" fill="none" style="stroke:var(--signal)" stroke-width="1.2" stroke-dasharray="3 3"/>` : ""}
-    <polyline points="${game}" fill="none" style="stroke:var(--accent)" stroke-width="1.8"/>${dots}</svg>
-    <div class="hint" style="font:11px var(--mono);display:flex;justify-content:space-between;margin-top:2px"><span>${fmt(lo, m)}–${fmt(hi, m)} shown</span><span>start → turn ${slots}</span></div>`;
+/* ---------- Charts: one renderer for cards and the large view ---------- */
+/* c: {min, max, unit, game: [values from the start], bands?: [{turn, n, p10..p90}], slots}.
+   Always the measure's full scale, so charts compare at a glance and small
+   differences are not blown up; gridlines at the quarters. */
+function chartSvg(c, W, H, big) {
+  const L = big ? 44 : 26, R = big ? 18 : 6, T = big ? 14 : 7, B = big ? 34 : 7;
+  const pw = W - L - R, ph = H - T - B;
+  const lo = c.min, hi = c.max === c.min ? c.min + 1 : c.max;
+  const slots = Math.max(1, c.slots);
+  const x = (t) => L + (t / slots) * pw;
+  const y = (v) => T + ph - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * ph;
+  const f1 = (n) => n.toFixed(1);
+  let g = "";
+  for (const q of [0, 0.25, 0.5, 0.75, 1]) {
+    const v = lo + q * (hi - lo), yy = f1(y(v));
+    g += `<line x1="${L}" x2="${W - R}" y1="${yy}" y2="${yy}" style="stroke:var(--line)" stroke-width="1"${q > 0 && q < 1 ? ' stroke-dasharray="2 4"' : ""}/>`;
+    if (big || q === 0 || q === 0.5 || q === 1) g += `<text x="${L - 6}" y="${f1(y(v) + (big ? 4 : 3))}" text-anchor="end" font-size="${big ? 12 : 9}">${esc(fmt(v, c))}</text>`;
+  }
+  const bands = (c.bands || []).filter((b) => b.n);
+  if (bands.length > 1) {
+    const area = (a, b) => bands.map((d) => `${f1(x(d.turn))},${f1(y(d[a]))}`).join(" ") + " " + bands.slice().reverse().map((d) => `${f1(x(d.turn))},${f1(y(d[b]))}`).join(" ");
+    g += `<polygon points="${area("p90", "p10")}" style="fill:var(--band-outer)"/><polygon points="${area("p75", "p25")}" style="fill:var(--band-inner)"/>`;
+    g += `<polyline points="${bands.map((d) => `${f1(x(d.turn))},${f1(y(d.p50))}`).join(" ")}" fill="none" style="stroke:var(--signal)" stroke-width="${big ? 1.5 : 1.2}" stroke-dasharray="3 3"/>`;
+  }
+  if (c.game.length > 1) g += `<polyline points="${c.game.map((v, i) => `${f1(x(i))},${f1(y(v))}`).join(" ")}" fill="none" style="stroke:var(--accent)" stroke-width="${big ? 2.4 : 1.8}"/>`;
+  g += c.game.map((v, i) => `<circle cx="${f1(x(i))}" cy="${f1(y(v))}" r="${big ? 4 : 2.4}" style="fill:var(--accent)"/>`).join("");
+  if (big) {
+    for (let t = 0; t <= slots; t++) g += `<text x="${f1(x(t))}" y="${H - 12}" text-anchor="middle" font-size="12">${t === 0 ? "Start" : "T" + t}</text>`;
+    g += `<line id="chart-guide" x1="0" x2="0" y1="${T}" y2="${T + ph}" style="stroke:var(--muted);display:none" stroke-dasharray="3 3"/>`;
+    const colW = pw / slots;
+    for (let t = 0; t < c.game.length; t++) g += `<rect data-t="${t}" x="${f1(x(t) - colW / 2)}" y="${T}" width="${f1(colW)}" height="${ph}" fill="transparent"/>`;
+  }
+  return `<svg class="chart${big ? " big" : ""}" viewBox="0 0 ${W} ${H}" width="100%" style="display:block;margin-top:8px;max-width:${W}px">${g}</svg>`;
+}
+function debriefSpec(m) { return { min: m.min, max: m.max, unit: m.unit, game: m.game, bands: m.bands, slots: m.game.length - 1 }; }
+function courseSpec(m) { return { min: m.min, max: m.max, unit: m.unit, game: m.values, slots: Math.max(S.game.max_turns || 1, m.values.length - 1) }; }
+
+/* Large view: click a chart card; hover a turn for its values. */
+function openChart(kind, id) {
+  let m, spec, sub, notes;
+  if (kind === "debrief") {
+    m = (S.debrief.metrics || []).find((x) => x.id === id); if (!m) return;
+    spec = debriefSpec(m);
+    sub = `Debrief · against ${S.debrief.runs} simulated run${S.debrief.runs === 1 ? "" : "s"}`;
+    notes = `<div class="band-legend" style="margin-top:12px"><span><i style="background:var(--band-outer)"></i>8 of 10 simulated runs</span><span><i style="background:var(--band-inner)"></i>middle half</span><span><i style="height:0;border-top:1.5px dashed var(--signal)"></i>median</span><span><i style="height:3px;background:var(--accent)"></i>this game</span></div>`;
+  } else {
+    m = (S.history.metrics || []).find((x) => x.id === id); if (!m) return;
+    spec = courseSpec(m);
+    sub = "The course of the game";
+    notes = m.reference ? `<p class="hint" style="margin-top:12px">${esc(m.reference)}</p>` : "";
+  }
+  $("chart-label").textContent = sub;
+  $("chart-title").textContent = m.name;
+  $("chart-wrap").innerHTML = chartSvg(spec, 940, 400, true) + '<div class="chart-tip hidden" id="chart-tip"></div>';
+  $("chart-notes").innerHTML = notes + '<p class="hint" style="margin-top:6px">Hover over a turn for its values. Full scale of the measure: ' + esc(fmt(m.min, m)) + "–" + esc(fmt(m.max, m)) + (m.unit && !/^(percent|%)$/i.test(m.unit) ? " " + esc(m.unit) : "") + ".</p>";
+  $("chart-modal").classList.remove("hidden");
+  const wrap = $("chart-wrap"), tip = $("chart-tip"), guide = wrap.querySelector("#chart-guide");
+  wrap.querySelectorAll("rect[data-t]").forEach((r) => r.onmouseenter = () => {
+    const t = +r.dataset.t;
+    const cx = +r.getAttribute("x") + +r.getAttribute("width") / 2;
+    guide.setAttribute("x1", cx); guide.setAttribute("x2", cx); guide.style.display = "";
+    tip.innerHTML = chartTip(kind, m, spec, t);
+    tip.classList.remove("hidden");
+    const box = r.getBoundingClientRect(), outer = wrap.getBoundingClientRect();
+    const mid = box.left - outer.left + box.width / 2;
+    if (mid > outer.width / 2) { tip.style.left = ""; tip.style.right = (outer.width - mid + 14) + "px"; }
+    else { tip.style.right = ""; tip.style.left = (mid + 14) + "px"; }
+  });
+  wrap.querySelector("svg").onmouseleave = () => { tip.classList.add("hidden"); guide.style.display = "none"; };
+}
+function chartTip(kind, m, spec, t) {
+  const when = t === 0 ? "At the start" : `Turn ${t} · ${esc(periodOf(t))}`;
+  const v = spec.game[t];
+  const row = (k, val) => `<div><span class="k">${k}</span> <span class="v">${val}</span></div>`;
+  let html = `<b>${when}</b>`;
+  const prev = t > 0 ? spec.game[t - 1] : null;
+  const delta = prev != null && Math.abs(v - prev) >= 0.5 ? ` (${v > prev ? "▲" : "▼"}${Math.abs(v - prev).toFixed(0)})` : "";
+  html += row(kind === "debrief" ? "This game:" : "Level:", esc(fmt(v, m)) + delta);
+  if (kind === "debrief") {
+    const b = (spec.bands || []).find((x) => x.turn === t);
+    if (t === 0) html += `<div class="k" style="margin-top:4px">Every run starts here.</div>`;
+    else if (b && b.n) {
+      html += row("Median of runs:", esc(fmt(b.p50, m)));
+      html += row("Middle half:", `${esc(fmt(b.p25, m))}–${esc(fmt(b.p75, m))}`);
+      html += row("8 of 10 runs:", `${esc(fmt(b.p10, m))}–${esc(fmt(b.p90, m))}`);
+      html += `<div class="k" style="margin-top:4px">${b.n} simulated run${b.n === 1 ? "" : "s"} reached this turn</div>`;
+    } else html += `<div class="k" style="margin-top:4px">No simulated run reached this turn.</div>`;
+  }
+  return html;
+}
+function closeChart() { $("chart-modal").classList.add("hidden"); }
+function bindCharts() {
+  document.querySelectorAll("[data-chart]").forEach((el) => {
+    const [kind, id] = el.dataset.chart.split(":");
+    el.onclick = () => openChart(kind, id);
+    el.onkeydown = (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); openChart(kind, id); } };
+  });
 }
 
 /* ---------- Facilitator tools ---------- */
 const F = { section: "event", data: null, pick: null, mode: "listed", query: "" };
 $("fac-btn").onclick = () => openFac();
+$("chart-close").onclick = closeChart;
+$("chart-modal").onclick = (ev) => { if (ev.target.id === "chart-modal") closeChart(); };
+document.addEventListener("keydown", (ev) => { if (ev.key === "Escape" && !$("chart-modal").classList.contains("hidden")) closeChart(); });
 $("fac-close").onclick = () => $("fac").classList.add("hidden");
 async function openFac(section) {
   if (section) F.section = section;
@@ -1522,17 +1628,6 @@ function idx(n) { return Math.max(0, Math.min(n, S.history.metrics[0].values.len
 function metricsAt(n) {
   const i = idx(n);
   return S.history.metrics.map((m) => ({ ...m, value: m.values[i], delta: i > 0 ? m.values[i] - m.values[i - 1] : 0 }));
-}
-function spark(vals, m, w, h, dots) {
-  if (vals.length < 2) return "";
-  const lo = m.min, hi = m.max === m.min ? m.min + 1 : m.max;
-  const slots = Math.max((S.game && S.game.max_turns) || vals.length - 1, vals.length - 1);
-  const step = w / slots;
-  const y = (v) => h - 3 - ((v - lo) / (hi - lo)) * (h - 6);
-  const pts = vals.map((v, i) => `${(i * step).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const marks = dots ? vals.map((v, i) => `<circle cx="${(i * step).toFixed(1)}" cy="${y(v).toFixed(1)}" r="2.2" style="fill:var(--chart-dot)"/>`).join("") : "";
-  const base = dots ? `<line x1="0" x2="${w}" y1="${h - 1}" y2="${h - 1}" style="stroke:var(--line)"/>` : "";
-  return `<svg width="${w}" height="${h}" viewBox="-3 0 ${w + 6} ${h}" preserveAspectRatio="none">${base}<polyline points="${pts}" fill="none" style="stroke:var(--accent)" stroke-width="1.6"/>${marks}</svg>`;
 }
 function renderMetrics() {
   const n = S.payload.resolved ? S.turn : S.turn - 1;
