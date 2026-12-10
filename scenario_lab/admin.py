@@ -868,11 +868,15 @@ def comparison_sets(scenario_dir: Path) -> list[dict[str, Any]]:
         config = _read_json(run / "config.json") or {}
         version = _version_of(config, scenario_dir)
         folder = _group_of(run, scenario_dir)
-        key = f"{folder}|{version}"
+        # Runs with --force-event/--suppress-event are their own arm: never
+        # part of the default comparison, even on the game's own variant.
+        forced = bool(config.get("event_overrides"))
+        key = f"{folder}|{version}" + ("|forced" if forced else "")
+        label = f"{folder} · {_version_label(version, scenario_dir)}" + (" · forced events" if forced else "")
         entry = groups.setdefault(
             key,
-            {"id": key, "folder": folder, "version": version,
-             "label": f"{folder} · {_version_label(version, scenario_dir)}", "runs": 0, "_runs": []},
+            {"id": key, "folder": folder, "version": version, "forced": forced,
+             "label": label, "runs": 0, "_runs": []},
         )
         entry["runs"] += 1
         entry["_runs"].append((run, _actor_model(config)))
@@ -904,7 +908,8 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
     game_version = _base_version(_version_of(game_config, scenario_dir), scenario_dir)
     game_model = _actor_model(game_config)
     matching = [
-        r for g in groups if g["version"] == game_version for r, model in g["_runs"] if model == game_model
+        r for g in groups if g["version"] == game_version and not g["forced"]
+        for r, model in g["_runs"] if model == game_model
     ]
     if batch == "all":
         sims = [r for g in groups for r, _ in g["_runs"]]

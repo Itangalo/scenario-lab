@@ -43,6 +43,8 @@ This turn, the following external events have occurred:
 
 {% if triggered_events %}
 {{triggered_events}}
+
+These events are facts of this turn, not proposals. Each one happens as its description says, and whatever the description settles – a text signed, a value set, a decision taken – holds this turn: your narrative shows it happening and your metrics apply what it sets. Actors cannot prevent or undo an event in the turn it occurs. A move that contradicts one becomes a response to it: objecting, stalling on implementation, testing its limits, preparing to withdraw under its own terms or exploiting its gaps, with consequences in later turns.
 {% else %}
 None
 {% endif %}

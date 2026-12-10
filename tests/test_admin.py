@@ -427,3 +427,24 @@ def test_debrief_timeline_lists_the_games_events_by_turn(scenario_dir, game):
     leak = next(e for e in report["timeline"] if e["id"] == "inject_leak")
     assert leak["turn"] == 1 and leak["kind"] == "injected" and leak["share"] is None
     assert all(e["id"] != "inject_leak" for e in report["events"])
+
+
+def test_forced_event_runs_are_their_own_comparison_set(scenario_dir, game):
+    resolve_turn(game, 1, _all_picks(game, 1))
+    _fake_sim(scenario_dir, "batch-a", "run-20260101-000001", [10])
+    _fake_sim(scenario_dir, "batch-a", "run-20260101-000002", [90])
+    forced = scenario_dir / "runs" / "batch-a" / "run-20260101-000002" / "config.json"
+    data = json.loads(forced.read_text())
+    data["event_overrides"] = {"force": [{"id": "x_event", "turn": 1}], "suppress": []}
+    forced.write_text(json.dumps(data))
+    report = admin.debrief(game)
+    assert report["runs"] == 1
+    assert "batch-a|scenario.yaml|forced" in {s["id"] for s in report["sets"]}
+
+
+def test_prompts_present_events_as_facts_of_the_turn():
+    root = Path("templates")
+    gm = (root / "user-prompts" / "metrics-update.md").read_text()
+    assert "These events are facts of this turn, not proposals." in gm
+    assert "not to the turn's external events" in (root / "system-prompts" / "metrics-update.md").read_text()
+    assert "you cannot prevent or reverse them" in (root / "user-prompts" / "actor.md").read_text()

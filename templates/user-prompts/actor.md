@@ -29,6 +29,8 @@ The world state at the start of the turn is described as follows:
 This turn, the following external events have occurred:
 
 {{triggered_events}}
+
+These events have happened as described; you cannot prevent or reverse them this turn. Decide how you respond to them.
 {% else %}
 No special events occur this turn.
 {% endif %}
