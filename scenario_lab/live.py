@@ -523,7 +523,7 @@ def event_display_line(scenario: Scenario, event: dict) -> str:
         title = str(event.get("title") or "") or humanize_id(event_id.removeprefix("emergent_"))
         summary = first_sentence(str(event.get("description") or ""))
         if event.get("emergent"):
-            title = f"{title} (new development)"
+            title = f"{title} (improvised event)"
     return f"- **{title}**" + (f": {summary}" if summary else "")
 
 

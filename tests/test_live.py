@@ -510,7 +510,7 @@ def test_sheets_show_event_titles_with_one_sentence():
         )
         assert "It is not one of the eight actors" not in text  # one sentence only
         assert (
-            "- **Grey market chip flood (new development)**: "
+            "- **Grey market chip flood (improvised event)**: "
             "Sovereign funds buy controlled chips.\n" in text
         )
         assert "new_frontier_contender" not in text

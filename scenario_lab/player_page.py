@@ -1113,15 +1113,15 @@ function eventsHtml(events) {
   if (!events || !events.length) return '<p class="hint">No special events.</p>';
   const pending = S.textsPending && !events.some((e) => e.headline || e.text);
   const cards = events.map((e) => {
-    const kind = e.emergent ? "New development" : "Event";
+    const kind = e.emergent ? "Improvised event" : "Event";
     const backText = e.emergent
-      ? `<p>Not one of the scenario's prepared events: the Game Master introduced it from the state of the world.</p>${e.card ? `<p style="margin-top:8px">${esc(e.card)}</p>` : ""}`
+      ? `<p>Not one of the scenario's prepared events: the Game Master improvised it from the state of the world.</p>${e.card ? `<p style="margin-top:8px">${esc(e.card)}</p>` : ""}`
       : `<p>${esc(e.card || e.description)}</p>`;
     if (!(e.headline || e.text)) {
       return `<div class="flip static ${e.emergent ? "emergent" : ""}"><div class="flip-inner"><div class="face"><div class="label">${kind} card</div><h4>${esc(e.title)}</h4>${backText}</div></div></div>`;
     }
     return `<div class="flip ${e.emergent ? "emergent" : ""}" title="Click to turn the card"><div class="flip-inner">
-      <div class="face front"><div class="label">${e.emergent ? "New development" : "News"}</div><h4>${esc(e.headline || e.title)}</h4><p>${esc(e.text)}</p><span class="label turn-hint">↻ ${kind} card</span></div>
+      <div class="face front"><div class="label">News</div><h4>${esc(e.headline || e.title)}</h4><p>${esc(e.text)}</p><span class="label turn-hint">↻ ${kind} card</span></div>
       <div class="face back"><div class="label">${kind} card</div><h4>${esc(e.title)}</h4>${backText}<span class="label turn-hint">↻ News</span></div>
     </div></div>`;
   }).join("");
@@ -1243,7 +1243,7 @@ function renderCourse() {
     <div class="section-label label">Events, turn by turn</div>${courseEventsHtml()}`;
 }
 function eventKindBadge(kind) {
-  if (kind === "emergent") return '<span class="badge signal" title="Not one of the scenario\'s prepared events: the Game Master introduced it from the state of the world">New development</span>';
+  if (kind === "emergent") return '<span class="badge signal" title="Not one of the scenario\'s prepared events: the Game Master improvised it from the state of the world">Improvised event</span>';
   if (kind === "injected") return '<span class="badge accent">Added by the facilitator</span>';
   return "";
 }
@@ -1253,7 +1253,7 @@ function courseEventsHtml() {
   if (!done) return '<p class="hint">No turn has been played yet.</p>';
   const counts = { listed: 0, emergent: 0, injected: 0 };
   evs.forEach((e) => { counts[e.kind] = (counts[e.kind] || 0) + 1; });
-  const summary = `<p class="hint" style="margin-top:-4px">${evs.length} event${evs.length === 1 ? "" : "s"} in ${done} ${done === 1 ? "turn" : "turns"}: ${counts.listed} from the scenario, ${counts.emergent} new development${counts.emergent === 1 ? "" : "s"}${counts.injected ? `, ${counts.injected} added by the facilitator` : ""}. Click an event for its card.</p>`;
+  const summary = `<p class="hint" style="margin-top:-4px">${evs.length} event${evs.length === 1 ? "" : "s"} in ${done} ${done === 1 ? "turn" : "turns"}: ${counts.listed} from the scenario, ${counts.emergent} improvised by the Game Master${counts.injected ? `, ${counts.injected} added by the facilitator` : ""}. Click an event for its card.</p>`;
   let html = "";
   for (let t = 1; t <= done; t++) {
     const rows = evs.filter((e) => e.turn === t).map((e) =>
@@ -1341,7 +1341,7 @@ function eventsPrint(events) {
   if (!events || !events.length) return '<p class="muted">No special events.</p>';
   return events.map((e) => {
     const news = e.headline || e.text;
-    return `<div class="item"><h3>${esc(news ? e.headline || e.title : e.title)}</h3>${news ? `<p>${esc(e.text)}</p>` : ""}<p class="muted">${e.emergent ? "New development" : "Event card"}: ${esc(e.title)}${e.card ? " – " + esc(e.card) : ""}</p></div>`;
+    return `<div class="item"><h3>${esc(news ? e.headline || e.title : e.title)}</h3>${news ? `<p>${esc(e.text)}</p>` : ""}<p class="muted">${e.emergent ? "Improvised event" : "Event card"}: ${esc(e.title)}${e.card ? " – " + esc(e.card) : ""}</p></div>`;
   }).join("");
 }
 function briefingSheet() {
@@ -1391,7 +1391,7 @@ function courseSheet() {
 }
 function courseEventsPrint(n) {
   const evs = (S.history && S.history.events) || [];
-  const kind = { emergent: " (new development)", injected: " (added by the facilitator)", listed: "" };
+  const kind = { emergent: " (improvised event)", injected: " (added by the facilitator)", listed: "" };
   let out = "";
   for (let t = 1; t <= n; t++) {
     const list = evs.filter((e) => e.turn === t);
@@ -1454,7 +1454,7 @@ function timelineHtml(d) {
   return turns.map((t) => {
     const rows = items.filter((e) => e.turn === t).map((e) => {
       let tag = "", note = "";
-      if (e.kind === "emergent") { tag = '<span class="badge signal">New development</span>'; note = "Introduced by the Game Master from the state of the world, so unique to this game."; }
+      if (e.kind === "emergent") { tag = '<span class="badge signal">Improvised event</span>'; note = "Improvised by the Game Master from the state of the world, so unique to this game."; }
       else if (e.kind === "injected") { tag = '<span class="badge accent">Added by the facilitator</span>'; }
       if (e.kind !== "emergent" && e.share != null) {
         note = `In ${pct(e.share)} of the simulated runs within ${d.turns} ${d.turns === 1 ? "turn" : "turns"}` +

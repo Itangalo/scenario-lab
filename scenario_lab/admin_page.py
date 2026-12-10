@@ -1,7 +1,7 @@
 """Workshop desk: the page served at /admin by the facilitator server.
 
 For workshop leaders, scenario authors and administrators: inspect a
-scenario (actors, measures, events, variants, validation, models, cost),
+scenario (actors, metrics, events, variants, validation, models, cost),
 dry-run a live game with stand-in players, browse and tidy the archive of
 games, and start or follow batches of simulated runs. Games themselves are
 played in the player view at /. Same styling and constraints as that page:
@@ -262,7 +262,7 @@ async function showScenario() {
     ${targets.length ? dryRunHtml(targets) : `<div class="section-label label">Dry run</div><p class="hint">Not playable live: add a <code>workshop:</code> block to scenario.yaml or a variant under <code>live/</code>.</p>`}
     ${rq}
     <div class="section-label label">Actors</div><div class="card-grid">${actors}</div>
-    <div class="section-label label">Measures</div><table class="plain"><thead><tr><th>Measure</th><th class="num">Start</th><th class="num">Range</th><th>Reference points</th></tr></thead><tbody>${metrics}</tbody></table>
+    <div class="section-label label">Metrics</div><table class="plain"><thead><tr><th>Metric</th><th class="num">Start</th><th class="num">Range</th><th>Reference points</th></tr></thead><tbody>${metrics}</tbody></table>
     <div class="section-label label">Events (${info.events.length})</div><p class="hint" style="margin-top:-4px">These are the events a facilitator can add to a live game from the player view's Facilitator tools.</p><div class="card-grid">${events}</div>
     <div class="section-label label">Live variants</div>${variants(info.live_variants, "live variants")}
     <div class="section-label label">Counterfactual variants</div>${variants(info.counterfactuals, "counterfactual variants")}
