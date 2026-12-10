@@ -405,3 +405,25 @@ def test_metric_charts_are_clickable_with_a_large_view():
     assert 'data-chart="debrief:' in PLAYER_HTML and 'data-chart="course:' in PLAYER_HTML
     # Full scale: the renderer reads the measure's own min and max, no zoom.
     assert "const lo = c.min, hi = c.max === c.min ? c.min + 1 : c.max;" in PLAYER_HTML
+
+
+def test_game_stamp_changes_when_the_game_changes(game):
+    first = admin.game_stamp(game)["stamp"]
+    assert admin.game_stamp(game)["stamp"] == first
+    import time as _t
+    _t.sleep(0.01)
+    admin.add_event(game, 1, title="Leak", description="A leak.", rewrite_options=False)
+    second = admin.game_stamp(game)["stamp"]
+    assert second != first
+    resolve_turn(game, 1, _all_picks(game, 1))
+    assert admin.game_stamp(game)["stamp"] != second
+
+
+def test_debrief_timeline_lists_the_games_events_by_turn(scenario_dir, game):
+    admin.add_event(game, 1, title="Leak", description="A leak.", rewrite_options=False)
+    resolve_turn(game, 1, _all_picks(game, 1))
+    _fake_sim(scenario_dir, "batch-a", "run-20260101-000001", [10])
+    report = admin.debrief(game)
+    leak = next(e for e in report["timeline"] if e["id"] == "inject_leak")
+    assert leak["turn"] == 1 and leak["kind"] == "injected" and leak["share"] is None
+    assert all(e["id"] != "inject_leak" for e in report["events"])

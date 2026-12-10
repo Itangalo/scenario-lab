@@ -914,11 +914,74 @@ async function refreshGame(preferOutcome) {
     S.history = await api("/api/history?run=" + encodeURIComponent(S.run));
   } catch (e) { showError(e.message); return; }
   const g = S.game;
-  $("game-title").textContent = g.scenario_name + (g.meta && g.meta.label ? " · " + g.meta.label : "");
+  setGameTitle();
   if (g.pending_turn && !preferOutcome) return showTurn(g.pending_turn);
   const last = g.completed_turns || 0;
   if (last > 0) return showTurn(last);
   if (!g.finished) return prepareNext();
+}
+/* ---------- Sync: follow changes made in another window ----------
+   The projector can show this view while the facilitator works from a
+   second window (or the CLI): every few seconds the game's fingerprint is
+   checked, and on a change the view is redrawn in place. Not while this
+   window is busy (a job, a panel, typing), and never starting model calls. */
+const SYNC = { stamp: null, timer: null, pending: false };
+async function syncStamp() {
+  if (!S.run) return;
+  try { SYNC.stamp = (await api("/api/stamp?run=" + encodeURIComponent(S.run))).stamp; } catch (e) { /* next tick */ }
+}
+function syncBusy() {
+  const open = (id) => !$(id).classList.contains("hidden");
+  const typing = document.activeElement && /^(TEXTAREA|INPUT|SELECT)$/.test(document.activeElement.tagName);
+  return open("overlay") || open("fac") || open("chart-modal") || typing || document.visibilityState !== "visible";
+}
+async function syncTick() {
+  if (!S.run || $("game").classList.contains("hidden") || !SYNC.stamp) return;
+  let stamp;
+  try { stamp = (await api("/api/stamp?run=" + encodeURIComponent(S.run))).stamp; } catch (e) { return; }
+  if (stamp === SYNC.stamp && !SYNC.pending) return;
+  if (syncBusy()) { SYNC.pending = stamp !== SYNC.stamp || SYNC.pending; return; }
+  SYNC.pending = false;
+  await softRefresh();
+}
+async function softRefresh() {
+  const keep = { tab: S.tab, turn: S.turn, y: window.scrollY, resolved: S.payload && S.payload.resolved };
+  const oldMenus = S.payload && S.payload.menus ? JSON.stringify(S.payload.menus) : null;
+  const oldMenusObj = S.payload && S.payload.menus;
+  try {
+    S.game = await api("/api/game?run=" + encodeURIComponent(S.run));
+    S.history = await api("/api/history?run=" + encodeURIComponent(S.run));
+  } catch (e) { return; }
+  const g = S.game, done = g.completed_turns || 0;
+  setGameTitle();
+  const known = (g.turns || []).find((t) => t.turn === keep.turn);
+  let target = keep.turn;
+  // Follow the game when the viewed turn is gone (undone) or was resolved
+  // elsewhere while this window was waiting on it.
+  if (!known || (!keep.resolved && known.resolved)) target = g.pending_turn || done;
+  else if (keep.resolved && !known.resolved) target = keep.turn;  // undone: the turn is open again
+  if (!target) { await syncStamp(); return; }
+  S.debrief = null;
+  await showTurn(target);
+  if (target === keep.turn && S.payload && oldMenusObj && S.payload.menus && JSON.stringify(S.payload.menus) !== oldMenus) {
+    // Options rewritten elsewhere: drop this window's picks of changed menus.
+    for (const id of Object.keys(S.payload.menus)) {
+      const a = JSON.stringify((oldMenusObj[id] || {}).options || []), b = JSON.stringify(S.payload.menus[id].options);
+      if (a !== b && S.sel[id]) S.sel[id].opts = [];
+    }
+    savePicks();
+  }
+  const tabs = [...document.querySelectorAll("#tabs .tab")].map((t) => t.dataset.tab);
+  if (target === keep.turn && tabs.includes(keep.tab)) { S.tab = keep.tab; render(); }
+  if (target === keep.turn) window.scrollTo({ top: keep.y });
+  await syncStamp();
+}
+SYNC.timer = setInterval(syncTick, 4000);
+document.addEventListener("focusout", () => { if (SYNC.pending) setTimeout(syncTick, 300); });
+
+function setGameTitle() {
+  const g = S.game;
+  $("game-title").textContent = g.scenario_name + (g.meta && g.meta.label ? " · " + g.meta.label : "");
 }
 async function prepareNext() {
   clearError();
@@ -932,6 +995,7 @@ async function prepareNext() {
 async function showTurn(n) {
   try { S.payload = await api(`/api/turn?run=${encodeURIComponent(S.run)}&turn=${n}`); }
   catch (e) { showError(e.message); return; }
+  syncStamp();
   S.turn = n; S.prev = null;
   if (!S.payload.resolved) {
     S.sel = {};
@@ -1340,9 +1404,30 @@ function renderDebrief() {
     `<tr><td>${esc(e.title)}</td><td class="num"><span class="sharebar"><i style="width:${Math.round((e.share || 0) * 100)}%"></i></span> ${e.share == null ? "–" : Math.round(e.share * 100) + "%"}</td><td>${e.in_game ? '<span class="badge accent">Happened</span>' : '<span class="hint">–</span>'}</td></tr>`).join("");
   return head + `<p class="actor-intro">Where this game went, against ${d.runs} simulated run${d.runs === 1 ? "" : "s"} of the same scenario in which the model played every actor. A game outside the usual range is worth discussing: which moves took it there?</p>
     <div class="section-label label">Measures, turn by turn</div>${legend}<div class="card-grid">${cards}</div>${termLine}
-    <div class="section-label label">Events within ${d.turns} ${d.turns === 1 ? "turn" : "turns"}</div>
-    <table class="plain"><thead><tr><th>Event</th><th class="num">Share of simulated runs</th><th>This game</th></tr></thead><tbody>${evRows}</tbody></table>
+    <div class="section-label label">Events in this game, turn by turn</div>${timelineHtml(d)}
+    <details class="others" style="margin-top:18px"><summary>Every event, by how often it happened in the simulated runs</summary><div class="other">
+    <table class="plain"><thead><tr><th>Event</th><th class="num">Share of simulated runs</th><th>This game</th></tr></thead><tbody>${evRows}</tbody></table></div></details>
     <div class="section-label label">What if?</div><p class="hint">Replay the game from any turn, with the same events and options, and choose differently: <button class="linkish" id="debrief-replay">Facilitator tools → Replay</button></p>`;
+}
+function timelineHtml(d) {
+  const items = d.timeline || [];
+  if (!items.length) return '<p class="hint">No events happened in this game.</p>';
+  const pct = (x) => Math.round(x * 100) + "%";
+  const turns = [...new Set(items.map((e) => e.turn))];
+  return turns.map((t) => {
+    const rows = items.filter((e) => e.turn === t).map((e) => {
+      let tag = "", note = "";
+      if (e.kind === "emergent") { tag = '<span class="badge signal">New development</span>'; note = "Introduced by the Game Master from the state of the world, so unique to this game."; }
+      else if (e.kind === "injected") { tag = '<span class="badge accent">Added by the facilitator</span>'; }
+      if (e.kind !== "emergent" && e.share != null) {
+        note = `In ${pct(e.share)} of the simulated runs within ${d.turns} ${d.turns === 1 ? "turn" : "turns"}` +
+          (e.share_same_turn != null ? `, in ${pct(e.share_same_turn)} in this very turn` : "") + ".";
+      } else if (e.kind === "injected" && e.share == null) note = "Written for this game, so not in the simulated runs.";
+      const rare = e.kind !== "emergent" && e.share != null && e.share < 0.2;
+      return `<div class="list-line" style="align-items:flex-start"><span style="flex:1"><b>${esc(e.title)}</b> ${tag}${rare ? ' <span class="badge alert" title="Happened in fewer than 1 in 5 simulated runs">Rare</span>' : ""}<div class="hint" style="font-size:13px;margin-top:2px">${esc(note)}</div></span>${e.share != null ? `<span class="sharebar" title="Share of simulated runs" style="margin-top:6px"><i style="width:${Math.round(e.share * 100)}%"></i></span>` : ""}</div>`;
+    }).join("");
+    return `<div class="card" style="margin-bottom:10px"><div class="label" style="margin-bottom:4px">Turn ${t} · ${esc(periodOf(t))}</div>${rows}</div>`;
+  }).join("");
 }
 async function loadDebrief(batch) {
   S.debriefLoading = true;

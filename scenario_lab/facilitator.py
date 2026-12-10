@@ -1009,6 +1009,8 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         if path == "/api/estimate":
             turns = arg("turns")
             return admin.estimate_target(self._path(arg("target"), "target"), int(turns) if turns else None)
+        if path == "/api/stamp":
+            return admin.game_stamp(self._path(arg("run"), "run"))
         if path == "/api/game-events":
             return admin.game_events(self._path(arg("run"), "run"))
         if path == "/api/debrief":
@@ -1118,7 +1120,7 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         raise LiveError("Not found.")
 
 
-ADMIN_GET = {"/api/estimate", "/api/game-events", "/api/debrief", "/api/archive", "/api/keys"}
+ADMIN_GET = {"/api/stamp", "/api/estimate", "/api/game-events", "/api/debrief", "/api/archive", "/api/keys"}
 ADMIN_POST = {
     "/api/keys", "/api/keys/remove", "/api/keys/test",
     "/api/run-meta", "/api/undo", "/api/branch", "/api/batch/start", "/api/batch/stop",

@@ -145,6 +145,45 @@ def _stamp_of(name: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# Sync: a cheap fingerprint of a game, so a second window can follow it.
+# ---------------------------------------------------------------------------
+
+_STAMP_RUN_FILES = ("summary.json", "live-injects.json", META_FILENAME)
+_STAMP_TURN_FILES = (
+    "1-events.json", "4-metrics.json",
+    "live/menu.json", "live/briefing.md", "live/event-texts.json", "live/outcome.md",
+)
+
+
+def game_stamp(run_dir: str) -> dict[str, str]:
+    """A fingerprint that changes whenever the game changes on disk.
+
+    Built from the modification times of the files a turn's view is drawn
+    from, so it costs a few stat calls: the player view polls it to notice a
+    turn resolved, an event added, options rewritten or a turn undone in
+    another window or by the CLI.
+    """
+    import hashlib
+
+    run = Path(run_dir)
+    parts: list[str] = []
+
+    def add(path: Path) -> None:
+        try:
+            parts.append(f"{path.name}:{path.stat().st_mtime_ns}")
+        except OSError:
+            parts.append(f"{path.name}:-")
+
+    for name in _STAMP_RUN_FILES:
+        add(run / name)
+    for n in turn_numbers(run):
+        parts.append(f"turn-{n}")
+        for name in _STAMP_TURN_FILES:
+            add(run / f"turn-{n:02d}" / name)
+    return {"run_dir": str(run), "stamp": hashlib.sha1("|".join(parts).encode()).hexdigest()[:16]}
+
+
+# ---------------------------------------------------------------------------
 # Scenario inspector
 # ---------------------------------------------------------------------------
 
@@ -941,20 +980,25 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
             }
         )
 
-    # Events: share of simulated runs where each happened within the game's span.
+    # Events: share of simulated runs where each happened within the game's
+    # span, and the game's own events turn by turn.
+    from .event_flavour import describe_events
     from .live import open_live_state
 
     scenario, _ = open_live_state(run, 1)
-    game_events = set()
-    for t, ids in _read_triggered_events_by_turn(run).items():
-        if t <= game_turns:
-            game_events |= ids
+    game_by_turn = {t: ids for t, ids in _read_triggered_events_by_turn(run).items() if t <= game_turns}
+    game_events = set().union(*game_by_turn.values()) if game_by_turn else set()
     counts: dict[str, int] = {}
+    same_turn: dict[tuple[int, str], int] = {}
+    reached: dict[int, int] = {}
     for sim in sims:
         seen = set()
         for t, ids in _read_triggered_events_by_turn(sim).items():
             if t <= game_turns:
                 seen |= ids
+                reached[t] = reached.get(t, 0) + 1
+                for eid in ids:
+                    same_turn[(t, eid)] = same_turn.get((t, eid), 0) + 1
         for eid in seen:
             counts[eid] = counts.get(eid, 0) + 1
     titles = {e.id: e.display_name for e in scenario.events}
@@ -966,10 +1010,34 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
                 "share": round(counts.get(eid, 0) / len(sims), 3) if sims else None,
                 "in_game": eid in game_events,
             }
-            for eid in set(counts) | game_events
+            for eid in (set(counts) | game_events)
+            # Emergent and facilitator-written events are unique to their run.
+            if not eid.startswith(("emergent_", "inject_"))
         ),
         key=lambda e: (-(e["share"] or 0), e["title"]),
     )
+    from .actor_sampling import load_triggered_events
+
+    timeline = []
+    for t in sorted(game_by_turn):
+        raw = load_triggered_events(run, t, required=False) or []
+        for item, described in zip(raw, describe_events(scenario, raw)):
+            eid = described["id"]
+            listed = not eid.startswith(("emergent_", "inject_"))
+            kind = "injected" if item.get("injected") else ("listed" if listed else "emergent")
+            timeline.append(
+                {
+                    "turn": t,
+                    "id": eid,
+                    "title": described["title"],
+                    "kind": kind,
+                    "forced": bool(item.get("forced")),
+                    "share": round(counts.get(eid, 0) / len(sims), 3) if sims and listed else None,
+                    "share_same_turn": (
+                        round(same_turn.get((t, eid), 0) / reached[t], 3) if listed and reached.get(t) else None
+                    ),
+                }
+            )
     game_summary = _read_json(run / "summary.json") or {}
     return {
         "run_dir": str(run),
@@ -981,6 +1049,7 @@ def debrief(run_dir: str, batch: Optional[str] = None) -> dict[str, Any]:
         "runs": len(sims),
         "metrics": metrics_out,
         "events": events_out,
+        "timeline": timeline,
         "terminations": {
             "simulated": terminations,
             "game": bool(isinstance(game_summary, dict) and game_summary.get("termination")),
