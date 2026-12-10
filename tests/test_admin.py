@@ -448,3 +448,16 @@ def test_prompts_present_events_as_facts_of_the_turn():
     assert "These events are facts of this turn, not proposals." in gm
     assert "not to the turn's external events" in (root / "system-prompts" / "metrics-update.md").read_text()
     assert "you cannot prevent or reverse them" in (root / "user-prompts" / "actor.md").read_text()
+
+
+def test_history_lists_every_event_of_resolved_turns_with_its_turn(game):
+    admin.add_event(game, 1, title="Leak", description="A leak.", rewrite_options=False)
+    events = json.loads((Path(game) / "turn-01" / "1-events.json").read_text())
+    events.append({"id": "emergent_odd_thing", "description": "Something new.", "emergent": True})
+    (Path(game) / "turn-01" / "1-events.json").write_text(json.dumps(events))
+    assert fac.metric_history(game)["events"] == []  # turn 1 not resolved yet
+    resolve_turn(game, 1, _all_picks(game, 1))
+    log = fac.metric_history(game)["events"]
+    kinds = {e["id"]: (e["turn"], e["kind"]) for e in log}
+    assert kinds["inject_leak"] == (1, "injected")
+    assert kinds["emergent_odd_thing"] == (1, "emergent")

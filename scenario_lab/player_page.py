@@ -477,6 +477,11 @@ svg.chart text { font-family: var(--mono); fill: var(--faint); }
 .chart-tip b { font-weight: 600; }
 .chart-tip .k { color: var(--muted); }
 .chart-tip .v { font-family: var(--mono); color: var(--text); }
+.ev-row { border-top: 1px solid var(--line); padding: 8px 0; }
+.ev-row:first-of-type { border-top: 0; }
+.ev-row > summary { cursor: pointer; list-style: none; }
+.ev-row > summary::-webkit-details-marker { display: none; }
+.ev-row > summary:hover b { color: var(--accent); }
 .sharebar { position: relative; height: 6px; background: var(--line); width: 120px; display: inline-block; vertical-align: middle; }
 .sharebar i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--muted); }
 footer a { color: var(--muted); }
@@ -1234,7 +1239,28 @@ function renderCourse() {
   }).join("");
   return `<div class="panel-head"><div><div class="label">After ${S.game.completed_turns} turns</div><h2>The course of the game</h2></div>${printTools("course")}</div>
     <p class="actor-intro">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
-    <div class="card-grid" style="margin-top:20px">${cards}</div>`;
+    <div class="card-grid" style="margin-top:20px">${cards}</div>
+    <div class="section-label label">Events, turn by turn</div>${courseEventsHtml()}`;
+}
+function eventKindBadge(kind) {
+  if (kind === "emergent") return '<span class="badge signal" title="Not one of the scenario\'s prepared events: the Game Master introduced it from the state of the world">New development</span>';
+  if (kind === "injected") return '<span class="badge accent">Added by the facilitator</span>';
+  return "";
+}
+function courseEventsHtml() {
+  const evs = (S.history && S.history.events) || [];
+  const done = S.game.completed_turns || 0;
+  if (!done) return '<p class="hint">No turn has been played yet.</p>';
+  const counts = { listed: 0, emergent: 0, injected: 0 };
+  evs.forEach((e) => { counts[e.kind] = (counts[e.kind] || 0) + 1; });
+  const summary = `<p class="hint" style="margin-top:-4px">${evs.length} event${evs.length === 1 ? "" : "s"} in ${done} ${done === 1 ? "turn" : "turns"}: ${counts.listed} from the scenario, ${counts.emergent} new development${counts.emergent === 1 ? "" : "s"}${counts.injected ? `, ${counts.injected} added by the facilitator` : ""}. Click an event for its card.</p>`;
+  let html = "";
+  for (let t = 1; t <= done; t++) {
+    const rows = evs.filter((e) => e.turn === t).map((e) =>
+      `<details class="ev-row"><summary><b>${esc(e.title)}</b> ${eventKindBadge(e.kind)}${e.headline ? `<div class="hint" style="font-size:13px;margin-top:2px">News: ${esc(e.headline)}</div>` : ""}</summary><p class="hint" style="margin:8px 0 4px;font-size:13.5px">${esc(e.card || "")}</p></details>`).join("");
+    html += `<div class="card" style="margin-bottom:10px"><div class="actions-row" style="justify-content:space-between"><span class="label">Turn ${t} · ${esc(periodOf(t))}</span><button class="linkish" data-turn="${t}">Outcome →</button></div>${rows || '<p class="hint" style="margin:6px 0 0">No special events.</p>'}</div>`;
+  }
+  return summary + html;
 }
 function bindPanel() {
   document.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => { S.tab = b.dataset.goto; render(); });
@@ -1360,7 +1386,18 @@ function courseSheet() {
   const rows = S.history.metrics.map((m) => `<tr><td>${esc(m.name)}</td>${m.values.map((v) => `<td class="num">${fmt(v, m)}</td>`).join("")}</tr>`).join("");
   return `<div class="sheet">${sheetHead(`After ${n} turns`, "The course of the game")}
     <p class="muted">Each measure from the start of the game to the end. One playthrough is one possible future, not a forecast.</p>
-    <table><thead>${head}</thead><tbody>${rows}</tbody></table>${sheetFoot()}</div>`;
+    <table><thead>${head}</thead><tbody>${rows}</tbody></table>
+    <h2>Events, turn by turn</h2>${courseEventsPrint(n)}${sheetFoot()}</div>`;
+}
+function courseEventsPrint(n) {
+  const evs = (S.history && S.history.events) || [];
+  const kind = { emergent: " (new development)", injected: " (added by the facilitator)", listed: "" };
+  let out = "";
+  for (let t = 1; t <= n; t++) {
+    const list = evs.filter((e) => e.turn === t);
+    out += `<div class="item"><h3>Turn ${t} · ${esc(periodOf(t))}</h3>${list.length ? list.map((e) => `<p>${esc(e.title)}${kind[e.kind] || ""}</p>`).join("") : '<p class="muted">No special events.</p>'}</div>`;
+  }
+  return out;
 }
 function printSheets(what, actorId) {
   let html = "";

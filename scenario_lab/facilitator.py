@@ -693,7 +693,41 @@ def metric_history(run_dir: str) -> dict[str, Any]:
                 "reference": reached_reference(metric),
             }
         )
-    return {"run_dir": str(run_path), "metrics": out}
+    return {"run_dir": str(run_path), "metrics": out, "events": game_event_log(run_path)}
+
+
+def game_event_log(run_path: Path) -> list[dict[str, Any]]:
+    """Every event of the game's resolved turns, in order, with its turn.
+
+    Catalogue events, emergent developments the Game Master introduced and
+    events a facilitator added, each marked by kind; card text as on the
+    briefing's event cards, news headline where one was written.
+    """
+    from .actor_sampling import load_triggered_events
+
+    done = completed_turns(run_path) or 0
+    log: list[dict[str, Any]] = []
+    for n in turn_numbers(run_path):
+        if n > done:
+            continue
+        try:
+            raw = load_triggered_events(run_path, n, required=False) or []
+        except ValueError:
+            continue
+        described = turn_events(run_path, n)
+        for item, event in zip(raw, described):
+            kind = "injected" if item.get("injected") else ("emergent" if event.get("emergent") else "listed")
+            log.append(
+                {
+                    "turn": n,
+                    "id": event["id"],
+                    "title": event["title"],
+                    "kind": kind,
+                    "card": event.get("card", ""),
+                    "headline": event.get("headline", ""),
+                }
+            )
+    return log
 
 
 # ---------------------------------------------------------------------------
