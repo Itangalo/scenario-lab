@@ -1,0 +1,13 @@
+# Placebo arm for the Geneva pacing test. The US and China sign an agreement at
+# the same Geneva summit in June 2027, forced in turn 1 like the pacing
+# agreement, but on AI for cultural heritage: nothing on frontier development,
+# research automation, compute, inspections or incidents. If this shifts
+# catastrophic_risk, coordination or tension much, the Geneva effect is partly
+# a story effect of "the US and China sign something". Compare with base runs
+# and with geneva-pacing.yaml. (TANDEM 2026-12-08)
+base: "../scenario.yaml"
+name: "AI Futures 2027–2029 — Geneva Placebo (cultural heritage)"
+
+patches:
+  - resource: events
+    path: geneva-placebo.events.patch.md

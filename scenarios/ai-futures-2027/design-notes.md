@@ -459,3 +459,56 @@ In 7 runs `global_catastrophe_strikes` is logged as triggered (roll below probab
 
 - In batches v5–v6 the Game Master ignored `global_catastrophe_strikes` all 5 times it fired in turn 1, and honoured it 29 of 31 times from turn 2 on. Johan sees the override as a feature (the Game Master refuses a catastrophe the story has not built toward), but an ignored firing used the event up, leaving runs at risk 86–100 with no chance of catastrophe.
 - The event is now `Can repeat: Yes` (an ignored firing rolls again next turn; an honoured one ends the run) and gated `Eligible: turn >= 2`.
+
+## Placebo test (TANDEM 2026-12-08)
+
+Question: does the Geneva effect come from what the agreement says, or from the story of "the US and China sign something in Geneva"? The variant `variants/geneva-placebo.yaml` forces a US–China agreement at the same summit in turn 1, with the same structure and length as `geneva_pacing_agreement`, but on AI for cultural heritage (digitization, a UNESCO catalogue, curator exchanges). It says outright that it covers nothing on frontier development, automation, compute, inspections or incidents, and binds no company. It does not tell the Game Master how metrics should move.
+
+`runs/batch-placebo/`: 10 placebo runs plus 10 fresh base runs on the current rules (the catastrophe event is now repeatable and gated from turn 2, so the 50 base runs from v5–v6 are not a clean comparison after turn 1). Smoke test `runs/smoke-placebo/` (1 turn) first. No failed runs; 6 warnings that metric-rules output was truncated. Turn 1 and 2 are comparable across old and new runs, since the rule change does not touch turn 1 and all turn-1 firings in v5–v6 were ignored anyway.
+
+The heritage agreement was signed in all 10 placebo runs, usually narrated as symbolic ("culture yes, risk no", "symbolism, not safeguards", "a heritage photo-op").
+
+Mean per turn, ended runs carried forward:
+
+- `catastrophic_risk`: placebo 43, 52, 58, 64, 74, 74; base (new) 46, 55, 64, 71, 83, 84; base (v5–v6) 48, 58, 68, 76, 78, 81; Geneva signed (a) 21, 26, 32, 41, 45, 52.
+- `us_china_tension`: placebo 64, 77, 84, 88, 91, 91; base (new) 74, 83, 87, 93, 95, 91; Geneva (a) 54, 60, 70, 75, 80, 82.
+- `international_coordination`: placebo 28, 35, 39, 43, 47, 47; base (new) 29, 39, 42, 47, 48, 52; Geneva (a) 40, 47, 53, 57, 64, 70.
+- Automation (Northlight / Tianqiao) at end: placebo 72 / 59; base (new) 71 / 59; Geneva (a) 62 / 48.
+- Catastrophes: placebo 6 of 10, base (new) 6 of 10. Too few runs to say anything about catastrophe rates; the new base rate (60%) is above v5–v6 (42%), as expected now that an ignored firing can roll again.
+
+Differences, placebo minus comparison, with 95% bootstrap intervals:
+
+- `catastrophic_risk`, turn 1: −3 vs base (new) [−10, 5], −5 vs base (v5–v6) [−10, 0]; +22 vs Geneva (a) [17, 27]. Turn 2: −3 [−14, 9] vs base (new), +26 [18, 34] vs Geneva (a).
+- `us_china_tension`, turn 1: −9 vs all 60 base runs [−13, −4]. Geneva (a) is −18 against the same base.
+
+Reading:
+
+- Mostly passed. The metrics the pacing agreement is about – risk, coordination, automation – do not move with the placebo, or move by a small fraction of the Geneva effect (risk about 4 points against about 27 in turn 1). The simulator tells substance from symbolism there.
+- One story effect: US–China tension drops by about 9 points in turn 1 after a symbolic signing, about half of Geneva's turn-1 drop, and the gap closes by turn 3–4. Part of the Geneva effect on tension is "they signed something". The small, non-significant dip in risk may be the same effect passed on through tension.
+- What it does not show: that the simulator is right about the world. It shows only that the Game Master responds to what an agreement contains, not just to the fact of an agreement. One model played every role in both arms; the model-swap test is still open.
+
+## Model-swap test (TANDEM 2026-12-08)
+
+Question: is the Geneva effect a property of the scenario, or of the one model (Muse Spark 1.3) that played every role in batches v1–v6? The same base scenario and `variants/geneva-pacing.yaml`, unchanged, run with `--model` set to two models from other families for every role: Gemini 3 Flash (Google) and Qwen3 235B (Alibaba).
+
+`runs/batch-modelswap-gemini/` and `runs/batch-modelswap-qwen/`: 10 base + 10 Geneva runs each, current rules (repeatable catastrophe event, gated from turn 2). Smoke tests in `runs/smoke-modelswap/` (1 turn, Geneva). No failed runs. Cost $6.67 (Gemini) and $0.96 (Qwen); the estimate command overstated both.
+
+Signing, read from each Geneva run's turn-1 world state: Gemini 10 of 10, Qwen 9 of 10 (`run-20261208-103323`: "No agreement was signed"), against 28 of 50 for Muse (signed or signed but hollow). Muse is the model that lets the actors' refusals override the forced event; the other two honour it.
+
+Differences Geneva minus base. For Gemini and Qwen all Geneva runs are counted (nearly all signed); for Muse both all runs (intention to treat) and the signed subset (a) are given, from batches v5–v6:
+
+- `catastrophic_risk`, turn 1: Gemini −12 [−18, −5], Qwen −15 [−21, −9], Muse −14 [−19, −9] (signed −27). Turn 2: Gemini −18 [−28, −8], Qwen −21 [−29, −13], Muse −19 (signed −32). Turn 6: Gemini −5 [−22, 12], Qwen −7 [−13, −2], Muse −16 [−25, −7] (signed −29).
+- `tianqiao_automation`, turn 2: Gemini −11, Qwen −10, Muse −6 (signed −9). Turn 6: Gemini −11, Qwen −11, Muse −7 (signed −12).
+- `international_coordination`, turn 2: Gemini +10, Qwen +10, Muse +6 (signed +10). Turn 6: Gemini −1, Qwen +7, Muse +5 (signed +14).
+- `us_china_tension`, turn 1: Gemini −17, Qwen −10, Muse −8 (signed −18). Turn 6: Gemini +9 [2, 16], Qwen −7, Muse −2 (signed −8).
+
+Levels differ much more between models than the effects do. End `catastrophic_risk` in base runs: Gemini 68, Muse 81 (v5–v6), Qwen 98. Catastrophes, base vs Geneva: Gemini 0 vs 1, Qwen 5 vs 4 of 10 (Muse on the same rules, base only: 6 of 10 in `batch-placebo`). In Gemini's base runs, coordination climbs to 92 by the end without any agreement.
+
+Reading:
+
+- The early effect replicates. In all three models a signed agreement lowers risk by 12–21 points in the first two turns, cuts automation at Tianqiao by about 10 points and raises coordination by about 10. It is not a quirk of one model.
+- Muse's signed-subset figures overstate the effect, as suspected. With models that sign nearly every time, the turn-1 risk effect is 12–15 points, close to Muse's intention-to-treat figure (14), not its signed figure (27). The (a) subset was selected by the Game Master and picked out runs that were going well anyway.
+- The lasting effect does not replicate cleanly. By turn 6 the risk gap is 5 (Gemini, interval includes 0) and 7 (Qwen) points, against 16 for Muse. Under Gemini, tension ends higher in the Geneva arm than in base. The claim that the agreement changes how the three years end rests mainly on one model.
+- The catastrophe result (42% vs 16% in v5–v6) does not replicate at n = 10: Gemini has almost no catastrophes in either arm, Qwen many in both. How likely catastrophe is depends more on which model judges risk than on the agreement.
+- Side finding for live play: Gemini and Qwen put internal metric ids into the narratives (`catastrophic_risk`, `us_china_tension`, "+20 boost to international_coordination"); Muse does not. The prompts work best with the model they were tuned on.
+
