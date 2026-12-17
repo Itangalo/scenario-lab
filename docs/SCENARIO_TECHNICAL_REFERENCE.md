@@ -237,6 +237,34 @@ Behavior:
 
 Note: scenarios that override `user-prompts/events.md` must include the emergent-events instructions themselves (see `templates/user-prompts/events.md` for the default wording); otherwise the model is never told it may propose emergent events.
 
+### `negotiations`
+
+Optional private rounds before actors describe their actions. Off by default — each round costs one LLM call per participating actor:
+
+```yaml
+negotiations:
+  enabled: true
+  rounds: 1
+  max_rounds: 2
+  contacts:
+    government: [industry, opposition]
+```
+
+Supported fields:
+
+- `enabled` (boolean, default `false`)
+- `rounds` (integer >= 1, default `1`) — planned rounds; an actor joins rounds 1..k where k is its `actor_rounds` entry or `rounds`
+- `max_rounds` (integer >= `rounds`, default `rounds`) — extension cap; past the planned rounds the loop continues only while rounds keep delivering
+- `contacts` (mapping, optional) — who may write to whom; absent means any actor may write to any other
+- `actor_rounds` (mapping actor id to integer >= 0, optional) — how many rounds one actor joins; 0 sits out
+
+Behavior:
+
+- a silent round ends negotiations (no new information exists, only cost)
+- notes outside the contact list, to unknown actors, or to self are rejected with a recorded reason; one bad entry never kills the rest
+- every round persists under `turn-XX/2-negotiations/` (`round-NN.md` plus cumulative `messages.json`)
+- a custom `user-prompts/actor.md` that never renders `negotiation_messages` gets a validation warning: inboxes are then silently empty
+
 ### `event_groups`
 
 Optional. Declares families of events that cannot co-occur, so that exactly one — or at most one — resolves.
@@ -337,6 +365,7 @@ Table fields:
 - `scope` — `actor` (written by actors) or `world` (written by the Game Master step, read by every step). An actor entry touching a world table is rejected. The Game Master may additionally move records (`update` with grounds) on actor tables where the scenario gives it scheduling moves; it may never add or remove there, and actors cannot write world tables at all.
 - `columns` — an ordered mapping. Every table needs one system-owned `text` column for the record id, and at least one column owned by its writer (`actor` for actor tables, `world` for world tables); the other writer's columns are rejected at load.
 - `initial` — optional list of seeded records the run starts with, applied at turn 0 through the same path as any turn's writes. An actor-table entry names `actor` plus `fields`; a world-table entry names `fields` (and optional `grounds`). A dirty seed fails the load, not the first turn.
+- `info_file` — optional path, relative to the scenario directory, to a markdown file with rich per-record prose (`## ` sections, one per record). Ledger cells stay typed and aggregatable; the file holds what does not fit in a cell (descriptions, reference values). Missing file is a validation error; a file with no `## ` sections warns. `describe` shows the pointer; turn prompts render only the slice needed, never the whole file.
 
 Column fields:
 
@@ -345,6 +374,7 @@ Column fields:
 - `required` — actor-owned columns in actor tables, world-owned columns in world tables. An `add` missing one is rejected.
 - `reporting_required` — per column, or per table as `reporting_required: true` beside `scope`. Default off: omitted means unchanged. Set, the writer must report the value every turn and an omission is a fault that re-asks once; the outcome lands in the turn's changelog either way.
 - `range` — `[min, max]` or `{min: _, max: _}`, numeric columns only. Out-of-bounds values clamp into range with a note in the changelog; `on_out_of_range: error` rejects instead.
+- `verbatim` — text columns only. Keeps the text exactly as written. By default, quotation marks, asterisks and punctuation at either end are stripped, which suits names and labels but not wording that matters.
 - `from` plus either `map` or `when_reached`/`else` — derived columns only. `map` is a lookup on another column's value and must cover every value of an enum it reads. `when_reached`/`else` compares a `turn` column against the current turn. Derivation is one step deep: a derived column may not derive from another derived column.
 
 What the writer sends, under a `## Store changes` heading in its response:
@@ -367,7 +397,9 @@ What templates can read, in `metric-rules.md` and in prompt overrides:
 - `{{ store.rows('measures', ['id', 'name', 'cost_per_turn'], status='running') }}` — the same table narrowed to three columns, for the token and attention cost of wide rows
 - `{{ store.rows('measures', ['cost_per_turn'], status='running').sum }}`, and `.min`, `.max`, `.mean`, `.count` — reducers on the selector; a bare selector renders, a reduced one yields a number
 - one equality filter as a keyword argument: `store.rows('measures', ['cost_per_turn'], status='running').sum`
-- `store.actor('eu')` to scope a scenario-wide view to one actor
+- `store.actor('eu')` to scope a scenario-wide view to one actor, and `store.actor(none)` to read every actor's records from an actor's own prompt
+- `store.records('measures', status='running')` — the same rows as data, for a template to loop over: `{% for m in store.records('measures') %}{{ m.id }}: {{ m.name }}{% endfor %}`. Each record carries every column plus `actor`, who wrote it. For text that does not fit a table cell, and for layouts of a scenario's own
+- `store.info('measures', 'M1')` — one record's rich description from the table's `info_file` (titles match record ids case-insensitively; a record with no section reads as empty). This is the turn-prompt slice the proposal promises: render descriptions per record, never the whole file. The record may be a loop variable, e.g. `{% for m in ids %}{{ store.info('metrics', m) }}{% endfor %}`; a literal or variable id is accepted, a missing one is an error. The table must declare `info_file`; validation rejects anything else.
 
 There are no joins and no arithmetic between reducers, a second filter is a validation error, and a reducer other than `count` over anything but exactly one selected column is a validation error. **Render the rows beside any total** — the validator warns when a template aggregates over a table whose rows it never shows, because a number the reader cannot check against its terms is one they stop checking. The legacy `store.sum('measures', 'cost_per_turn', ...)` form still runs but new templates should use the selector.
 
@@ -376,7 +408,7 @@ Two things to know before using this:
 - **`metric-rules.md` is rendered for the metrics step and not for the rules step.** The rules step rewrites the rule set from its own output, so an expression there survives only if a model copies it back verbatim. Freeze rule evolution when you put store expressions in the rules; the validator warns when you have not.
 - **The schema is physics.** It is recorded in each run's `config.json`, a variant inherits its base's schema, and two batches run under different schemas are not comparable.
 
-Artifacts: `turn-XX/2-actors/<actor_id>-store.md` (records plus this turn's changelog, written every turn) and `<actor_id>-store.json` (the state `resume` reads back); world tables additionally land in `turn-XX/4-world-store.md` and `turn-XX/4-world-store.json` from the Game Master step, and `resume` prefers the latter when present because it holds the whole turn. `python -m scenario_lab.store --self-test` checks the mechanism itself.
+Artifacts: `turn-XX/2-actors/<actor_id>-store.md` (records plus this turn's changelog, written every turn) and `<actor_id>-store.json` (the state `resume` reads back); world tables additionally land in `turn-XX/4-world-store.md` and `turn-XX/4-world-store.json` from the Game Master step, and `resume` prefers the latter when present because it holds the whole turn. `python -m scenario_lab.store --self-test` checks the mechanism itself. Mass-read: `read_table_history(run_dir, table, record_id?, column?, turns?)` replays those snapshots turn by turn for analysis (whole records, or one cell's value per turn); turns without a snapshot are skipped.
 
 ### `store.metrics`: metrics as a world table (optional)
 
@@ -417,6 +449,7 @@ Canonical metric block format:
 ## metric_id
 **Description:** ...
 **ID:** metric_id
+**Name:** Readable name
 **Min:** 0
 **Max:** 100
 **Unit:** percent
@@ -430,6 +463,7 @@ Parsing behavior:
 
 - each `##` heading starts a new metric
 - heading text is used as metric ID
+- `Name` is optional and human-facing only: live-game handouts (briefing, menu sheets, outcome) show it instead of the id. It never reaches a prompt. Without it the handouts derive a name from the id (`northlight_automation` → "Northlight automation")
 - reference points are parsed from `- number: text`
 - accepted start-value labels:
   - `Start value`
@@ -446,6 +480,8 @@ Validation:
 Canonical event block format:
 
 ```markdown
+# Events (one H1 title, then H2 sections – sub-H2 headings are folded into
+# prose, not parsed as structure, and `validate` warns about them)
 ## Event Name
 **ID:** event_id
 **Condition:** ...
@@ -454,13 +490,33 @@ Canonical event block format:
 **Description:** ...
 ```
 
-`Eligible` is the sixth and last field the parser reads: a deterministic gate evaluated in Python against current metric values.
+The `## Event Name` heading is the event's human-facing title: live-game handouts list a triggered event by it, with the first sentence of its `Description`, instead of by id. Prompts address events by id only.
+
+`Eligible` is the sixth field the parser reads: a deterministic gate evaluated in Python against current metric values.
+
+A gate may reference metric ids, the regime flags `is_fast`, `is_plateau` and `is_rlvr_limited`, and `turn` (the current turn number, starting at 1). A false gate hides the event from the events prompt and rejects any candidate for it. `turn` is the way to bind a single event to specific turns:
+
+```markdown
+**Eligible:** turn == 1 or turn == 3 or turn == 5
+```
+
+Gates combine freely, e.g. `turn >= 4 and public_sentiment_to_ai < 30`. For a family of mutually exclusive events that resolves in set turns, use an event group with `due_turns` instead (see `event_groups` above). Validation evaluates every gate against starting values with `turn = 1`, rejects names that are not metrics, flags or `turn`, and warns when a gate says `turn == N` for an `N` outside `1..max_turns`.
+
+Optional market anchor – a silent property for scenario builders (snapshot, never fetched during a run, **never rendered into a prompt**):
+
+```markdown
+**Market:** https://manifold.markets/someone/will-my-event-happen
+**Retrieved:** 2026-10-01
+**Market probability:** 34%
+```
+
+Supported sources are Metaculus (`metaculus.com/questions/<id>/…`), Manifold (`manifold.markets/<user>/<slug>`) and Polymarket (`polymarket.com/event/<event>/<market>`), recognised from the URL. The field label may be `Market`, `Metaculus`, `Manifold` or `Polymarket`; the label is cosmetic. Market odds are unconditional and tied to a resolution date, while scenario events are conditional on the simulated world and priced per turn, so the figure informs what the author writes in `Probability`; it is not the probability. Because the Game Master never sees it, `market-check RUN_DIR` can compare its own turn-1 pricing against the snapshot. `market-fetch URL…` reads the current Manifold or Polymarket figure (Metaculus is recorded by hand) and prints lines to paste; `market-fetch scenarios/NAME` re-checks every anchored event read-only. The pointer is also what the `update-scenario` skill re-checks. Malformed anchors (unrecognised URL, non-date retrieval, unparseable figure) are validation errors; a missing anchor is fine.
 
 Parsing behavior:
 
 - an event is only materialized if `ID` exists
 - `Can repeat` is true for `yes` or `true` (case-insensitive)
-- **exactly six fields are read** — `ID`, `Condition`, `Probability`, `Can repeat`, `Description`, `Eligible`. Any other `**Field:**` inside an event block is parsed and then discarded, so it reaches no prompt and never errors. `validate` warns about these; the warning names the labels and the number of events carrying them. Anything an author needs the model to act on belongs in one of the six fields, in the metric rules, or in a prompt — not in a field of its own invention.
+- **nine fields are read** (the market URL under any of its four labels) — `ID`, `Condition`, `Probability`, `Can repeat`, `Description`, `Eligible`, `Market` (or its labels `Metaculus`, `Manifold`, `Polymarket`), `Retrieved`, `Market probability`. Any other `**Field:**` inside an event block is parsed and then discarded, so it reaches no prompt and never errors. `validate` warns about these; the warning names the labels and the number of events carrying them. Anything an author needs the model to act on belongs in the read fields, in the metric rules, or in a prompt — not in a field of its own invention. Anchors are also patchable per event (`variants/*.events.patch.md`).
 
 Probability values support:
 
@@ -490,7 +546,9 @@ When the scenario declares a `store:` block, this file is additionally rendered 
 
 ## `background/context.md`
 
-`background/context.md` is loaded as raw markdown text and used as initial world narrative.
+`background/context.md` is loaded as raw markdown text and used as initial world narrative. It is the world state in turn 1 only; from turn 2 the Game Master's narrative replaces it. That makes it the place for the starting situation: dated facts, who leads by how much, recent decisions.
+
+From turn 2, every prompt also carries a fixed-background block that outranks the narrative. Without `background/fixed-facts.md` that block is the whole of `context.md`, so any dated fact in the context is re-asserted as permanent for the rest of the run. If the context describes a starting situation that is meant to change, write a `fixed-facts.md` (below).
 
 ## `background/fixed-facts.md` (optional)
 
@@ -515,6 +573,7 @@ termination:
 ```
 
 - `when` is evaluated in Python after each turn, against current metric values, using the same safe evaluator as event probability formulas. Arithmetic, comparisons, boolean operators, `min()` and `max()`, and metric references are allowed; nothing else is.
+- `turn`, the number of the turn just completed, is also available, so `turn >= 10 and progress < 1` gives a deadline that only binds when something is unfinished.
 - Conditions are checked in order and the first match ends the run.
 - Validation rejects unknown metric references and warns if a condition is already true at the starting values, which would end every run at turn 1.
 - The triggering condition is recorded in the run's `summary.json` under `termination`.
@@ -554,6 +613,12 @@ python -m scenario_lab.cli batch-run scenarios/<id> --repeat 20 --initial-states
 
 `--initial-states` needs at least as many `.json` files as there are runs; too few is an error rather than a cycle, since reusing draws would narrow the distribution the batch reports on. The applied draw is stored in each run's `config.json` under `initial_state`.
 
+### Output subfolders
+
+`run --output-subdir NAME` (and `batch-run --output-subdir NAME` for the whole batch) places runs under `runs/NAME/` instead of directly under `runs/`. Discovery commands (`ensemble`, `calibrate`, `batch-resume`, `check-run-integrity`, live-game lookup, causal baselines) find subfoldered runs without further flags; explicit run paths keep working wherever they did. The name must stay inside `runs/` (no absolute paths, no `..`). One level only: deeper nesting is not a run location and is not discovered.
+
+The subfolder is recorded in each run's `config.json` (`subdir`), so analysis keeps batches apart: `ensemble --filter subdir=NAME`, `--group-by subdir`, and the same flags on `synthesize`. This is also the answer after an in-place scenario update – name and actors no longer distinguish the batches, `subdir` does.
+
 Scenario Lab reads draws as data and never runs generator code. A scenario that needs draws should ship its generator as an ordinary script in its own directory and document how to run it; generating the draws stays a deliberate step you take, not something loading a scenario triggers.
 
 ## Actor Files (`background/actors/<actor_id>.md`)
@@ -569,9 +634,10 @@ One sentence.
 ## Long description
 Detailed actor context.
 
-### Initial goals
-- Goal 1
-- Goal 2
+### Statements
+- `statement_id` (position): A working stance that moves with strategy
+- `other_id` (commitment): A staked position whose reversal costs something
+- `third_id` (identity): What the actor would have to stop being to drop
 
 ### Behavioral traits
 - Trait 1
@@ -582,16 +648,24 @@ Parsing behavior:
 
 - `# ...` sets actor display name
 - `## Short description` is parsed into `short_description`
-- `## Long description` is parsed into `long_description`
-- `### Initial goals` is parsed into `initial_goals`
+- `## Long description` is parsed into `long_description`. Paragraphs are joined into one block of text.
+- `### Statements` is parsed into the actor's statement ledger. Each entry must have the form `` - `id` (position|commitment|identity): text ``; ids are lowercase letters, digits and underscores, unique per actor. A malformed entry is a load error. A line that does not start a new entry is read as a continuation of the entry above. Tier semantics and the change mechanism are described in `docs/ARCHITECTURE.md` ("Actor Statement Ledgers").
 - `### Behavioral traits` (and `### Behavioural traits` / `### Traits`) is parsed into `behavioral_traits`
-- goals/traits support `-`, `*`, and numbered list items (`1.`)
-- legacy `## Initial goals` / `## Behavioral traits` sections are not parsed as goals/traits
+- statements and traits support `-`, `*`, and numbered list items (`1.`)
+- `### Initial goals` no longer exists; the loader rejects it with an error pointing to `### Statements`
+- **Any other `##` or `###` heading ends the section it is in, and the text under it is dropped.** A subheading inside the long description (for example `### Internal debate`) silently cuts everything from that point out of every prompt. Write the long description as plain paragraphs, or use bold lead-ins instead of headings.
+- Everything in the file reaches a prompt: the long description, statements and traits go to the actor's own prompts every turn, and the short description is shown to the other actors. Authoring notes, review markers and open questions therefore do not belong in actor files; keep them in `design-notes.md`.
+
+Which prompts see what:
+
+- The actor's own prompts get its long description, statement ledger and traits, in every turn of the run. Write the file as what stays true about the actor throughout the run; anything that describes the situation at the start (who leads by how much, a recent decision) belongs in `background/context.md`, which only turn 1 sees.
+- Other actors and the Game Master see only the short description. What an actor knows privately reaches the world only through what it does.
 
 Validation warnings are emitted when an actor is missing:
 
+- display name
 - short description
-- initial goals
+- statements
 - behavioral traits
 
 ## Prompt Overrides
@@ -619,6 +693,7 @@ Recognized files:
 - `actor.md`
 - `metric-rules.md`
 - `metrics-update.md`
+- `summarize.md`
 - `constitutional-referee.md`
 - `constitutional-referee-correction.md`
 - `live_menu.md` (workshop menu generation)

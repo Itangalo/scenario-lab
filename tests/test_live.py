@@ -19,11 +19,17 @@ from scenario_lab.live import (
     has_store_tables,
     newest_pending_turn,
     parse_actor_action_specs,
+    parse_llm_actors,
     parse_menu_json,
     pending_live_turns,
     pick_all,
     read_menus,
+    recorded_llm_actors,
+    format_metric_value,
+    reached_reference,
+    render_actor_handout,
     render_briefing,
+    render_outcome,
     resolve_pick,
     run_menu_turn,
     run_resolve_turn,
@@ -81,13 +87,17 @@ def test_parse_actor_action_specs():
         "eu": "3",
         "us-gov": "we wait",
     }
+    # Free-text picks may contain "=": split on the first one only.
+    assert parse_actor_action_specs(["eu=we demand a=b"]) == {
+        "eu": "we demand a=b",
+    }
     assert parse_actor_action_specs(None) == {}
     with pytest.raises(LiveError):
         parse_actor_action_specs(["eu"])
     with pytest.raises(LiveError):
         parse_actor_action_specs(["eu="])
     with pytest.raises(LiveError):
-        parse_actor_action_specs(["a=b=c"])
+        parse_actor_action_specs(["=3"])
 
 
 # --- menu parsing ---
@@ -136,7 +146,7 @@ def test_wrap_human_action_with_store():
 
 
 def test_has_store_tables_global_ai_live_has_none():
-    assert has_store_tables(load_scenario("scenarios/global-ai-live")) is False
+    assert has_store_tables(load_scenario("scenarios/live-toy-example")) is False
 
 
 # --- menu persistence roundtrip ---
@@ -322,14 +332,14 @@ def _live_mock() -> MockLLMClient:
 
 
 def _live_scenario_copy(tmp_path) -> Path:
-    """Copy global-ai-live to tmp so live runs sit in <scenario>/runs/<run>.
+    """Copy live-toy-example to tmp so live runs sit in <scenario>/runs/<run>.
 
     The framework resolves a run's scenario by walking up to runs/../, so a
     live run must live under a directory holding the scenario files.
     """
-    dest = tmp_path / "global-ai-live"
+    dest = tmp_path / "live-toy-example"
     shutil.copytree(
-        Path("scenarios/global-ai-live"), dest, ignore=shutil.ignore_patterns("runs")
+        Path("scenarios/live-toy-example"), dest, ignore=shutil.ignore_patterns("runs")
     )
     return dest
 
@@ -337,7 +347,7 @@ def _live_scenario_copy(tmp_path) -> Path:
 def test_live_menu_then_resolve_roundtrip(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     assert run_dir.name.startswith("live-")
 
@@ -391,7 +401,7 @@ def test_live_menu_then_resolve_roundtrip(tmp_path):
 def test_resolve_requires_menu(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     with pytest.raises(LiveError):
         run_resolve_turn(run_dir, 1, {"eu": "1"}, interactive=False)
@@ -400,7 +410,7 @@ def test_resolve_requires_menu(tmp_path):
 def test_resolve_rejects_unknown_actor_and_missing_picks(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     with pytest.raises(LiveError):
@@ -418,7 +428,7 @@ def test_menu_only_game_is_valid_pending(tmp_path):
 
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     report = check_run_integrity(run_dir)
@@ -433,7 +443,7 @@ def _full_picks():
 def test_resolve_no_auto_menu_skips_chaining(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     run_resolve_turn(
@@ -446,7 +456,7 @@ def test_resolve_no_auto_menu_skips_chaining(tmp_path):
 def test_chain_stops_past_max_turns(tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     menus = {"eu": _menu()}
     assert (
@@ -456,10 +466,89 @@ def test_chain_stops_past_max_turns(tmp_path):
 
 
 def test_briefing_has_no_presenter_notes():
-    scenario = load_scenario("scenarios/global-ai-live")
+    scenario = load_scenario("scenarios/live-toy-example")
     text = render_briefing(scenario, 1, "July-December 2026", [])
     assert "Facilitator notes" not in text
     assert text.startswith("# Workshop briefing")
+
+
+# --- human-facing sheets: readable names, not ids ---
+
+
+def _futures():
+    return load_scenario("scenarios/ai-futures-2027")
+
+
+def test_briefing_shows_metric_names_scale_and_reference_not_ids():
+    scenario = _futures()
+    text = render_briefing(scenario, 1, "January-June 2027", [])
+    assert "| Catastrophic risk | 40 / 100 | 40: Elevated:" in text
+    assert "| Northlight's share of AI-done research | 50% |" in text
+    assert "| Global catastrophe has happened | No |" in text
+    for metric_id in scenario.metrics.metrics:
+        assert f"| {metric_id} |" not in text
+
+
+def test_sheets_show_event_titles_with_one_sentence():
+    scenario = _futures()
+    events = [
+        {"id": "new_frontier_contender", "probability": 0.05},
+        {
+            "id": "emergent_grey_market_chip_flood",
+            "probability": 0.1,
+            "emergent": True,
+            "description": "Sovereign funds buy controlled chips. Enforcement weakens.",
+        },
+    ]
+    for text in (
+        render_briefing(scenario, 1, "January-June 2027", events),
+        render_outcome(scenario, 1, "January-June 2027", events, "Story.", False),
+    ):
+        assert (
+            "- **New Frontier Contender Outside the US and China**: A company "
+            "outside the United States and China" in text
+        )
+        assert "It is not one of the eight actors" not in text  # one sentence only
+        assert (
+            "- **Grey market chip flood (improvised event)**: "
+            "Sovereign funds buy controlled chips.\n" in text
+        )
+        assert "new_frontier_contender" not in text
+        assert "emergent_grey" not in text
+
+
+def test_menu_sheet_reference_uses_readable_names():
+    scenario = _futures()
+    lines = [
+        f"{m.display_name}: {format_metric_value(m)}"
+        for m in scenario.metrics.metrics.values()
+    ]
+    sheet = render_actor_handout(_menu(), "January-June 2027", lines)
+    assert "- US–China tension: 60 / 100" in sheet
+    assert "us_china_tension" not in sheet
+
+
+def test_metric_display_name_falls_back_to_id():
+    from scenario_lab.models import Metric
+
+    metric = Metric(
+        id="northlight_automation", description="", value=12, min_value=-50,
+        max_value=50, unit="index", reference_points={0: "Even", 25: "Ahead; far"},
+    )
+    assert metric.display_name == "Northlight automation"
+    assert format_metric_value(metric) == "12 (-50 to 50)"
+    assert reached_reference(metric) == "0: Even"
+    metric.value = -40
+    assert reached_reference(metric) == "0: Even"  # below every point: lowest
+    metric.value = 30
+    assert reached_reference(metric) == "25: Ahead; far"
+
+
+def test_loader_reads_metric_name_and_event_heading():
+    scenario = _futures()
+    assert scenario.metrics.metrics["us_china_tension"].name == "US–China tension"
+    event = next(e for e in scenario.events if e.id == "negative_ai_news")
+    assert event.display_name == "Negative AI News"
 
 
 # --- launcher: scanning and selection ---
@@ -495,6 +584,8 @@ def test_find_live_runs_newest_first(tmp_path):
     time.sleep(0.01)
     (runs / "live-new").mkdir(parents=True)
     (runs / "run-plain").mkdir(parents=True)
+    for name in ("live-old", "live-new"):
+        (runs / name / "config.json").write_text("{}", encoding="utf-8")
     found = find_live_runs(scenario)
     assert [r.run_dir.name for r in found] == ["live-new", "live-old"]
     assert find_live_runs(tmp_path / "nope") == []
@@ -549,9 +640,9 @@ def _live_ns(**overrides):
 
 def _wizard_root(tmp_path):
     root = tmp_path / "scenarios"
-    dest = root / "global-ai-live"
+    dest = root / "live-toy-example"
     shutil.copytree(
-        Path("scenarios/global-ai-live"), dest, ignore=shutil.ignore_patterns("runs")
+        Path("scenarios/live-toy-example"), dest, ignore=shutil.ignore_patterns("runs")
     )
     return root, dest
 
@@ -682,7 +773,7 @@ def test_live_single_command_resolves_pending(tmp_path):
 def test_live_resolve_shows_progress(capsys, tmp_path):
     scenario = load_scenario(_live_scenario_copy(tmp_path))
     scenario.config.random_seed = 7
-    output_manager = OutputManager(scenario, tmp_path / "global-ai-live")
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
     run_dir = output_manager.start_run(prefix="live-")
     run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
     out = capsys.readouterr().out
@@ -718,7 +809,7 @@ def test_unknown_models_still_warn(capsys):
 def test_apply_config_overrides_sets_language():
     from scenario_lab.cli import apply_config_overrides
 
-    scenario = load_scenario("scenarios/global-ai-live")
+    scenario = load_scenario("scenarios/live-toy-example")
     assert scenario.config.output_language in (None, "English")
     apply_config_overrides(scenario, ["output_language=German"])
     assert scenario.config.output_language == "German"
@@ -749,3 +840,245 @@ def test_output_language_override_rides_into_every_turn(tmp_path):
     )
     prompted = "\n".join(user for _, user in mock.calls)
     assert "German" in prompted
+
+
+# --- mixed player modes (some actors model-played) ---
+
+
+def _mixed_mock() -> MockLLMClient:
+    mock = _live_mock()
+    mock.responses["which actions you want to take during the turn"] = (
+        "## Actions\n\nThe EU coordinates standards work with member states."
+    )
+    return mock
+
+
+def test_parse_llm_actors():
+    from scenario_lab.live import parse_llm_actors_flag
+
+    assert parse_llm_actors(None) == []
+    assert parse_llm_actors("") == []
+    assert parse_llm_actors("eu, china") == ["eu", "china"]
+    assert parse_llm_actors_flag(None) is None
+    assert parse_llm_actors_flag("") is None
+    assert parse_llm_actors_flag("none") == []
+    assert parse_llm_actors_flag("eu") == ["eu"]
+
+
+def test_latest_llm_actors_falls_back_to_earlier_record(tmp_path):
+    from scenario_lab.live import latest_llm_actors, write_menus
+
+    run_dir = tmp_path / "run-01"
+    (run_dir / "turn-01" / "live").mkdir(parents=True)
+    (run_dir / "turn-02" / "live").mkdir(parents=True)
+    write_menus(run_dir, 1, {}, "direct", llm_actors=["eu"])
+    write_menus(run_dir, 2, {}, "direct", llm_actors=[])
+    assert latest_llm_actors(run_dir, 2) == ["eu"]
+    assert latest_llm_actors(run_dir, 3) == []
+    assert latest_llm_actors(run_dir, 1) == []
+
+
+def test_explicit_empty_mode_returns_game_to_all_human(tmp_path):
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    run_menu_turn(
+        scenario, output_manager, run_dir, 1, max_options=3,
+        llm_client=_live_mock(), llm_actors=["eu"],
+    )
+    # Switching back needs menus for everyone again -- the mode switch
+    # happens at menu time, resolve only records it.
+    run_menu_turn(
+        scenario, output_manager, run_dir, 1, max_options=3,
+        llm_client=_live_mock(), llm_actors=[],
+    )
+    result = run_resolve_turn(
+        run_dir, 1,
+        {"us-gov": "1", "us-labs": "2", "china": "1", "eu": "1"},
+        interactive=False, llm_client=_live_mock(), llm_actors=[],
+    )
+    assert set(result.actor_outputs) == {"us-gov", "us-labs", "china", "eu"}
+    assert recorded_llm_actors(run_dir, 1) == []
+    assert set(read_menus(run_dir, 2)) == {"us-gov", "us-labs", "china", "eu"}
+
+
+def test_mixed_mode_menu_skips_llm_actors(tmp_path):
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    menus = run_menu_turn(
+        scenario, output_manager, run_dir, 1, max_options=3,
+        llm_client=_live_mock(), llm_actors=["eu"],
+    )
+    assert set(menus) == {"us-gov", "us-labs", "china"}
+    assert not (run_dir / "turn-01" / "live" / "menu-eu.md").exists()
+    assert recorded_llm_actors(run_dir, 1) == ["eu"]
+
+
+def test_mixed_mode_menu_rejects_unknown_actor(tmp_path):
+    from scenario_lab.live import run_menu_turn as _menu
+
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    with pytest.raises(LiveError):
+        _menu(
+            scenario, output_manager, run_dir, 1,
+            llm_client=_live_mock(), llm_actors=["narnia"],
+        )
+
+
+def test_mixed_mode_resolve_plays_llm_actor(tmp_path):
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    run_menu_turn(
+        scenario, output_manager, run_dir, 1, max_options=3,
+        llm_client=_live_mock(), llm_actors=["eu"],
+    )
+    mock = _mixed_mock()
+    # llm_actors=None: resolve reads the menu.json record.
+    result = run_resolve_turn(
+        run_dir, 1, {"us-gov": "1", "us-labs": "2", "china": "1"},
+        interactive=False, llm_client=mock,
+    )
+    assert set(result.actor_outputs) == {"us-gov", "us-labs", "china", "eu"}
+    assert "coordinates standards" in result.actor_outputs["eu"]
+    assert (run_dir / "turn-01" / "2-actors" / "eu.md").exists()
+    # The chained next turn keeps the mixed mode without new flags.
+    assert recorded_llm_actors(run_dir, 2) == ["eu"]
+    assert set(read_menus(run_dir, 2)) == {"us-gov", "us-labs", "china"}
+
+
+def test_mixed_mode_rejects_pick_for_llm_actor(tmp_path):
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    run_menu_turn(
+        scenario, output_manager, run_dir, 1,
+        llm_client=_live_mock(), llm_actors=["eu"],
+    )
+    with pytest.raises(LiveError):
+        run_resolve_turn(
+            run_dir, 1,
+            {"us-gov": "1", "us-labs": "2", "china": "1", "eu": "1"},
+            interactive=False, llm_client=_mixed_mock(),
+        )
+
+
+def test_regenerating_all_human_menus_keeps_all_human(tmp_path):
+    """Regenerating a turn whose menu.json records [] must not resurrect older mixed mode."""
+    import argparse
+
+    from scenario_lab.cli import run_live_menu_command
+
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+
+    def _menu_ns(turn, llm_actors):
+        return argparse.Namespace(
+            target=run_dir, turn=turn, max_options=3, strategy="direct",
+            samples=4, initial_state=None, model=None, seed=None,
+            skip_model_checks=True, log_llm_io=False, override=None,
+            llm_actors=llm_actors, output_subdir=None,
+        )
+
+    # Turn 1 mixed, resolved (chaining turn-2 menus in the same mode).
+    assert run_live_menu_command(_menu_ns(1, "eu"), llm_client=_live_mock()) == 0
+    result = run_resolve_turn(
+        run_dir, 1, {"us-gov": "1", "us-labs": "2", "china": "1"},
+        interactive=False, llm_client=_mixed_mock(),
+    )
+    assert set(result.actor_outputs) == {"us-gov", "us-labs", "china", "eu"}
+    # Switch turn 2 back to all-human, then regenerate with no flag: the []
+    # record stands instead of falling back to turn 1's mixed record.
+    assert run_live_menu_command(_menu_ns(2, "none"), llm_client=_live_mock()) == 0
+    assert recorded_llm_actors(run_dir, 2) == []
+    # Regenerate turn 2 with no flag: the [] record stands, no fallback.
+    assert run_live_menu_command(_menu_ns(2, None), llm_client=_live_mock()) == 0
+    assert recorded_llm_actors(run_dir, 2) == []
+    assert set(read_menus(run_dir, 2)) == {"us-gov", "us-labs", "china", "eu"}
+
+
+def _negotiating_live_game(tmp_path, llm_actors):
+    import yaml
+
+    scenario_path = _live_scenario_copy(tmp_path)
+    config_file = scenario_path / "scenario.yaml"
+    data = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    data["negotiations"] = {"enabled": True, "rounds": 1, "max_rounds": 1}
+    config_file.write_text(yaml.safe_dump(data), encoding="utf-8")
+
+    scenario = load_scenario(scenario_path)
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    run_menu_turn(
+        scenario, output_manager, run_dir, 1, max_options=3,
+        llm_client=_live_mock(), llm_actors=llm_actors,
+    )
+    return run_dir
+
+
+def test_resolve_runs_negotiations_for_model_actors(tmp_path):
+    """With negotiations enabled, model actors exchange notes; human-addressed notes are refused."""
+    run_dir = _negotiating_live_game(tmp_path, ["eu", "china"])
+    mock = _mixed_mock()
+    mock.responses["private negotiations"] = (
+        "## Messages\n```json\n"
+        '{"messages": [{"to": "us-gov", "text": "Back our standard."},'
+        ' {"to": "china", "text": "Join us."}, {"to": "eu", "text": "Join us."}]}\n'
+        "```\n"
+    )
+    result = run_resolve_turn(
+        run_dir, 1, {"us-gov": "1", "us-labs": "2"},
+        interactive=False, llm_client=mock,
+    )
+    assert set(result.actor_outputs) == {"us-gov", "us-labs", "china", "eu"}
+    # Same artifacts as a simulated turn, including the refusal: a note to a
+    # human team is rejected, never silently delivered to nobody.
+    nego = run_dir / "turn-01" / "2-negotiations"
+    assert (nego / "messages.json").is_file()
+    rounds = list(nego.glob("round-*.md"))
+    assert len(rounds) == 1
+    assert "face-to-face" in rounds[0].read_text()
+
+
+def test_resolve_skips_negotiations_when_no_model_actor_can_be_reached(tmp_path):
+    """A lone model-played actor has only human teams to write to: no paid round for notes that must bounce."""
+    run_dir = _negotiating_live_game(tmp_path, ["eu"])
+    mock = _mixed_mock()
+    mock.responses["private negotiations"] = (
+        "## Messages\n```json\n"
+        '{"messages": [{"to": "us-gov", "text": "Back our standard."}]}\n'
+        "```\n"
+    )
+    result = run_resolve_turn(
+        run_dir, 1, {"us-gov": "1", "us-labs": "2", "china": "1"},
+        interactive=False, llm_client=mock,
+    )
+    assert "coordinates standards" in result.actor_outputs["eu"]
+    assert not (run_dir / "turn-01" / "2-negotiations").exists()
+
+
+def test_resolve_extra_overrides_recorded_for_chained_menus(tmp_path):
+    """--override on resolve applies on top of the menu record and rides forward."""
+    from scenario_lab.live import recorded_overrides
+
+    scenario = load_scenario(_live_scenario_copy(tmp_path))
+    scenario.config.random_seed = 7
+    output_manager = OutputManager(scenario, tmp_path / "live-toy-example")
+    run_dir = output_manager.start_run(prefix="live-")
+    run_menu_turn(scenario, output_manager, run_dir, 1, llm_client=_live_mock())
+    run_resolve_turn(
+        run_dir, 1, _full_picks(), interactive=False,
+        llm_client=_live_mock(), extra_overrides=["output_language=German"],
+    )
+    assert "output_language=German" in recorded_overrides(run_dir, 1)

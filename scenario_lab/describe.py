@@ -36,6 +36,24 @@ def _count_constraints(constitution: str) -> int:
     return len(re.findall(r"^\s*(?:\d+\.|[-*])\s+\S", constitution, flags=re.MULTILINE))
 
 
+def _info_sections(scenario_dir, info_file) -> list[str]:
+    """H2 section titles of a table's info file (empty when none).
+
+    Titles, not bodies: describe is the one-page overview, and the titles
+    are what tell an author whether each record has its rich description.
+    Unreadable or missing files read as empty here; validation owns the
+    error, describe only reports.
+    """
+    if not info_file:
+        return []
+    from .store import read_info_sections, resolve_info_path
+
+    try:
+        return list(read_info_sections(resolve_info_path(scenario_dir, info_file)))
+    except (ValueError, OSError):
+        return []
+
+
 def describe_scenario(
     scenario_path: Path,
     initial_state: Optional[Path] = None,
@@ -87,6 +105,9 @@ def describe_scenario(
             "probability": event.probability,
             "can_repeat": event.can_repeat,
             "description": event.description,
+            "market_url": event.market_url,
+            "market_retrieved": event.market_retrieved,
+            "market_probability": event.market_probability,
         }
         for event in scenario.events
     ]
@@ -97,9 +118,9 @@ def describe_scenario(
     if runs_dir.is_dir():
         import json as _json
 
-        for run_dir in runs_dir.iterdir():
-            if not run_dir.is_dir() or not is_run_dirname(run_dir.name):
-                continue
+        from .output import iter_run_dirs
+
+        for run_dir in iter_run_dirs(runs_dir):
             total_runs += 1
             try:
                 summary = _json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
@@ -159,6 +180,8 @@ def describe_scenario(
                 "scope": table.scope,
                 "columns": len(table.columns),
                 "writable": table.writable(),
+                "info_file": table.info_file,
+                "info_sections": _info_sections(scenario_dir, table.info_file),
             }
             for name, table in config.store.tables.items()
         },
@@ -196,6 +219,12 @@ def describe_scenario(
             "max_per_turn": config.emergent_events.max_per_turn,
             "max_probability": config.emergent_events.max_probability,
         },
+        "negotiations": {
+            "enabled": config.negotiations.enabled,
+            "rounds": config.negotiations.rounds,
+            "max_rounds": config.negotiations.max_rounds,
+            "restricted": bool(config.negotiations.contacts),
+        },
         "rule_evolution": {
             "freeze_until_turn": config.rule_evolution.freeze_until_turn,
             "max_changes_per_turn": config.rule_evolution.max_changes_per_turn,
@@ -203,6 +232,7 @@ def describe_scenario(
         "workshop": {
             "audience": config.workshop.audience,
             "tone": config.workshop.tone,
+            "actor_actions": config.workshop.actor_actions,
         },
         "custom_system_prompts": sorted(scenario.custom_system_prompts),
         "custom_user_prompts": sorted(scenario.custom_user_prompts),
@@ -241,6 +271,8 @@ def format_describe_report(overview: dict[str, Any]) -> str:
             lines.append(f"- Audience: {workshop['audience']}")
         if workshop.get("tone"):
             lines.append(f"- Tone: {workshop['tone']}")
+        if workshop.get("actor_actions"):
+            lines.append(f"- Actions per model-played actor and turn: at most {workshop['actor_actions']}")
         lines.append("")
 
     research_questions = overview.get("research_questions") or []
@@ -304,6 +336,12 @@ def format_describe_report(overview: dict[str, Any]) -> str:
                 f"- Declared state: `{name}` ({table['columns']} column(s); "
                 f"{writer} sets {', '.join(table['writable'])})"
             )
+            if table.get("info_file"):
+                sections = table.get("info_sections") or []
+                lines.append(
+                    f"  - Rich descriptions: `{table['info_file']}` "
+                    f"({len(sections)} section(s))"
+                )
     else:
         lines.append("- Declared state: none (actors carry their own state in prose)")
     emergent = overview["emergent_events"]

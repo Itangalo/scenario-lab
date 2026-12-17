@@ -110,7 +110,8 @@ out of the same work:
 
 - **Turning points** the question hinges on → candidate `events.md` entries,
   as probabilities rather than scripted certainties.
-- **Fixed background** the question takes for granted → `background/context.md`,
+- **Fixed background** the question takes for granted → `background/fixed-facts.md`
+  (what holds all run) and `background/context.md` (the starting situation),
   and explicitly out of scope.
 
 ### Common Failure Modes

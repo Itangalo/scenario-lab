@@ -98,12 +98,20 @@ class PromptBuilder:
             "live_menu": (user_dir / "live_menu.md").read_text(encoding="utf-8"),
         }
 
-    def _get_system_prompt(self, prompt_type: str, actor_id: Optional[str] = None) -> str:
+    def _get_system_prompt(
+        self,
+        prompt_type: str,
+        actor_id: Optional[str] = None,
+        negotiation_round: bool = False,
+    ) -> str:
         """Get system prompt, preferring custom over template.
 
         Args:
             prompt_type: Type of prompt ("events", "actor", "metric_rules", "metrics_update")
             actor_id: Optional actor ID for actor-specific prompts
+            negotiation_round: When true, actor prompts render the round
+                variant (private notes, no action write-up) instead of the
+                turn tasks, so the two never contradict each other.
 
         Returns:
             Rendered system prompt.
@@ -134,29 +142,40 @@ class PromptBuilder:
             actor_specific_key = f"actor_{actor_id}"
             if actor_specific_key in self.scenario.custom_system_prompts:
                 prompt = self.scenario.custom_system_prompts[actor_specific_key]
-                return self._render_system_prompt(prompt, actor_id)
+                return self._render_system_prompt(prompt, actor_id, negotiation_round)
 
         # Check if scenario has generic custom prompt for this type
         custom_key = prompt_type.replace("-", "_")
         if custom_key in self.scenario.custom_system_prompts:
             prompt = self.scenario.custom_system_prompts[custom_key]
             self._template_label = f"system-prompts/{prompt_type}.md (this scenario's override)"
-            return self._render_system_prompt(prompt, actor_id)
+            return self._render_system_prompt(prompt, actor_id, negotiation_round)
 
         # Fall back to template
         self._template_label = f"templates/system-prompts/{prompt_type}.md (shared default)"
-        return self._render_system_prompt(self.system_templates[template_key], actor_id)
+        return self._render_system_prompt(
+            self.system_templates[template_key], actor_id, negotiation_round
+        )
 
-    def _render_system_prompt(self, prompt: str, actor_id: Optional[str] = None) -> str:
+    def _render_system_prompt(
+        self,
+        prompt: str,
+        actor_id: Optional[str] = None,
+        negotiation_round: bool = False,
+    ) -> str:
         """Render a system prompt template with the sandboxed Jinja environment.
 
         SECURITY: uses the same sandboxed environment as custom user prompts,
         since scenario-supplied system prompts are equally untrusted input.
         """
         template = self.jinja_env.from_string(prompt)
-        return self._render(template, self._get_system_prompt_context(actor_id))
+        return self._render(
+            template, self._get_system_prompt_context(actor_id, negotiation_round)
+        )
 
-    def _get_system_prompt_context(self, actor_id: Optional[str] = None) -> dict[str, Any]:
+    def _get_system_prompt_context(
+        self, actor_id: Optional[str] = None, negotiation_round: bool = False
+    ) -> dict[str, Any]:
         """Build the render context available to system prompt templates.
 
         Includes the legacy placeholder names so existing prompts written as
@@ -186,6 +205,7 @@ class PromptBuilder:
             "has_metrics_store": self.scenario.store is not None
             and self.scenario.store.schema.tables.get("metrics") is not None
             and self.scenario.store.schema.tables["metrics"].scope == "world",
+            "negotiation_round": negotiation_round,
         }
 
         if actor_id and actor_id in self.scenario.actors:
@@ -473,7 +493,11 @@ class PromptBuilder:
             # Who generated language is for (scenario.yaml `workshop:` block).
             # Empty unless declared, so templates without the block render
             # exactly as before.
-            "workshop_guidance": self.scenario.config.workshop.render_guidance(),            # Lets templates branch on the emergent-events policy (for example
+            "workshop_guidance": self.scenario.config.workshop.render_guidance(),
+            # Cap on actions per turn for model-played actors in live games
+            # (workshop.actor_actions); None keeps the open-ended instruction.
+            "actor_action_limit": self.scenario.config.workshop.actor_actions,
+            # Lets templates branch on the emergent-events policy (for example
             # to explain the tracked notepad section) without hardcoding any
             # of its wording.
             "emergent_events_enabled": self.scenario.config.emergent_events.enabled,
@@ -539,7 +563,7 @@ class PromptBuilder:
 
         # Build context
         context = self._get_common_context(turn)
-        context["events_list"] = self._format_events_list()
+        context["events_list"] = self._format_events_list(turn)
         context["event_history"] = self._format_event_history(turn)
 
         emergent = self.scenario.config.emergent_events
@@ -558,6 +582,10 @@ class PromptBuilder:
         turn: int,
         triggered_events: list[dict],
         previous_actions: str = "",
+        negotiation_messages: str = "",
+        negotiation_instructions: str = "",
+        negotiation_round: bool = False,
+        negotiation_outbox: str = "",
     ) -> tuple[str, str]:
         """Build prompts for a specific actor.
 
@@ -571,12 +599,22 @@ class PromptBuilder:
                 its own last output -- the only durable record some scenarios
                 need (portfolios, tracked commitments) that the lossy
                 historical summary cannot provide.
+            negotiation_messages: Private notes this actor received, rendered
+                as "Message from ..." lines. Empty when negotiations are off
+                or nobody wrote to this actor.
+            negotiation_instructions: Round instructions (message rounds) or
+                "" for the action write-up. Scenario overrides that predate
+                negotiations render neither; the validator warns about that
+                when negotiations are enabled.
+            negotiation_round: When true, both prompts render the round
+                variant (notes only, no actions), so a message round never
+                carries the action write-up format.
 
         Returns:
             (system_prompt, user_prompt)
         """
         # Get system prompt (custom or template)
-        system = self._get_system_prompt("actor", actor_id)
+        system = self._get_system_prompt("actor", actor_id, negotiation_round)
 
         # Get user template
         template = self._get_user_template("actor")
@@ -584,6 +622,10 @@ class PromptBuilder:
         # Build context
         context = self._get_common_context(turn)
         context["previous_actions"] = previous_actions
+        context["negotiation_messages"] = negotiation_messages
+        context["negotiation_instructions"] = negotiation_instructions
+        context["negotiation_round"] = negotiation_round
+        context["negotiation_outbox"] = negotiation_outbox
         
         # Add actor-specific context
         context["store"] = self.store_view(actor_id)
@@ -696,6 +738,9 @@ class PromptBuilder:
             event_obj = next((e for e in self.scenario.events if e.id == event["id"]), None)
             if event_obj:
                 event_lines.append(f"**{event_obj.id}:** {event_obj.description}")
+            elif event.get("description") and event.get("injected"):
+                title = event.get("title") or event["id"]
+                event_lines.append(f"**{title}:** {event['description']}")
             elif event.get("description"):
                 event_lines.append(f"**{event['id']} (emergent event):** {event['description']}")
         return "\n".join(event_lines)
@@ -776,7 +821,11 @@ class PromptBuilder:
         return "\n".join(lines)
 
     def build_metrics_prompt(
-        self, turn: int, actor_actions: dict[str, str], triggered_events: list[dict]
+        self,
+        turn: int,
+        actor_actions: dict[str, str],
+        triggered_events: list[dict],
+        negotiation_record: str = "",
     ) -> tuple[str, str]:
         """Build prompts for metrics update.
 
@@ -784,6 +833,10 @@ class PromptBuilder:
             turn: Current turn number
             actor_actions: Dict of actor_id -> action markdown
             triggered_events: List of events that occurred
+            negotiation_record: Private notes exchanged this turn. The Game
+                Master sees every note -- it needs the agreements to hold
+                actors to and the leaks to price -- while actors saw only
+                their own inboxes.
 
         Returns:
             (system_prompt, user_prompt)
@@ -802,6 +855,7 @@ class PromptBuilder:
         # rules, gets the source instead -- see build_rules_prompt.
         context["metric_rules"] = self._render_metric_rules(turn, context.get("store"))
         context["triggered_events"] = self._format_triggered_events(triggered_events)
+        context["negotiation_record"] = negotiation_record
         
         # Format actor actions
         actions_lines = []
@@ -1067,11 +1121,11 @@ class PromptBuilder:
         system_template = self.jinja_env.from_string(template_text)
         return system_template.render(constitution=self.scenario.constitution)
 
-    def _format_events_list(self) -> str:
+    def _format_events_list(self, turn: Optional[int] = None) -> str:
         """Format available events for the events prompt.
 
         Events carrying an `Eligible:` gate that evaluates false against the
-        current metrics are left out entirely: the model cannot list what it is
+        current metrics (and `turn`, when given) are left out entirely: the model cannot list what it is
         not shown, so deterministic thresholds never depend on prose discipline.
         """
         from .validator import eval_boolean_expression
@@ -1084,7 +1138,7 @@ class PromptBuilder:
 
             if event.eligible:
                 try:
-                    if not eval_boolean_expression(event.eligible, build_expression_env(self.scenario)):
+                    if not eval_boolean_expression(event.eligible, build_expression_env(self.scenario, turn)):
                         continue
                 except (NameError, ValueError, TypeError, SyntaxError) as exc:
                     # A broken expression must not silently hide an event; show

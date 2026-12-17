@@ -3,7 +3,7 @@
 from .event_groups import EventGroup  # noqa: F401  (typing)
 from .store import Store, StoreSchema  # noqa: F401  (typing)
 from dataclasses import dataclass, field
-from typing import Callable, Optional, Union, List
+from typing import Callable, Iterable, Optional, Union, List
 import json
 
 
@@ -26,6 +26,16 @@ class ModelRoute:
         return self.provider == other.provider and self.model == other.model
 
 
+def humanize_id(identifier: str) -> str:
+    """Turn a snake_case or kebab-case id into a readable label.
+
+    ``northlight_automation`` -> ``Northlight automation``.
+    """
+    words = identifier.replace("-", "_").split("_")
+    text = " ".join(word for word in words if word)
+    return text[:1].upper() + text[1:]
+
+
 @dataclass
 class Metric:
     """A single quantitative metric."""
@@ -37,6 +47,14 @@ class Metric:
     max_value: float
     unit: str
     reference_points: dict[float, str] = field(default_factory=dict)
+    # Optional plain-language name for human-facing text (live-game handouts).
+    # Never rendered into a prompt: prompts address metrics by id.
+    name: str = ""
+
+    @property
+    def display_name(self) -> str:
+        """Readable name: the declared ``**Name:**``, else derived from the id."""
+        return self.name or humanize_id(self.id)
 
     def validate(self) -> bool:
         """Ensure value is within bounds."""
@@ -77,8 +95,8 @@ class Metrics:
                 self.metrics[metric_id].clamp()
 
 
-def build_expression_env(scenario: "Scenario") -> dict[str, float]:
-    """Variable environment for event eligibility gates: metrics plus regime flags.
+def build_expression_env(scenario: "Scenario", turn: Optional[int] = None) -> dict[str, float]:
+    """Variable environment for event eligibility gates: metrics, regime flags, turn.
 
     Gate expressions may reference metric ids directly and one flag per known
     trajectory regime (`is_fast`, `is_plateau`, `is_rlvr_limited`). The regime
@@ -86,6 +104,10 @@ def build_expression_env(scenario: "Scenario") -> dict[str, float]:
     apply_initial_state folds into scenario.context; without a draw all flags
     are 0. Flags are floats so the sandboxed evaluator needs nothing beyond its
     arithmetic vocabulary.
+
+    When `turn` is given it is exposed as `turn`, so a single event can be
+    bound to specific turns (`turn == 1 or turn == 3`). Without it a gate that
+    names `turn` raises NameError, which callers already treat as a defect.
     """
     env = scenario.metrics.to_env()
     import re
@@ -95,6 +117,8 @@ def build_expression_env(scenario: "Scenario") -> dict[str, float]:
     env["is_fast"] = 1.0 if regime == "FAST" else 0.0
     env["is_plateau"] = 1.0 if regime == "PLATEAU" else 0.0
     env["is_rlvr_limited"] = 1.0 if regime == "RLVR-LIMITED" else 0.0
+    if turn is not None:
+        env["turn"] = float(turn)
     return env
 
 
@@ -114,6 +138,26 @@ class Event:
     # prompt entirely and rejects any candidate for it that turn. Prose
     # conditions the metrics cannot express stay in `condition` for the LLM.
     eligible: str = ""
+    # Optional forecasting anchor: a Metaculus, Manifold or Polymarket
+    # question tracking the same outcome, snapshotted (never fetched during a
+    # run). A silent property for the people building the scenario: it is
+    # never rendered into any prompt, so the Game Master prices events
+    # without seeing the market (which keeps `market-check` an honest
+    # comparison) and the pointer lets the update skill re-check the market
+    # consistently. Market odds are unconditional and dated, scenario events
+    # conditional and per-turn, so the figure informs the author's
+    # probabilities; it is not the probability.
+    market_url: str = ""
+    market_retrieved: str = ""  # YYYY-MM-DD
+    market_probability: str = ""  # community figure at retrieval, e.g. "34%"
+    # The `## Event Name` heading in events.md. Human-facing text only
+    # (live-game handouts); prompts address events by id.
+    name: str = ""
+
+    @property
+    def display_name(self) -> str:
+        """Readable title: the events.md heading, else derived from the id."""
+        return self.name or humanize_id(self.id)
 
 
 STATEMENT_TIERS = ("position", "commitment", "identity")
@@ -465,6 +509,34 @@ class EmergentEventsConfig:
 
 
 @dataclass
+class NegotiationsConfig:
+    """Optional private rounds before actors describe their actions.
+
+    Off by default: each round costs one LLM call per participating actor, so
+    turning this on multiplies the actors phase's time and cost. When enabled,
+    actors exchange short private notes (only the recipients see each one)
+    for at least ``rounds`` rounds and at most ``max_rounds``; past the
+    planned rounds a silent round ends the loop early. Notes are appended to
+    what each recipient sees -- the VERSION 5 mechanism -- and a recipient
+    may quote one to a third actor, so leaking is possible by design, not by
+    accident.
+
+    ``contacts`` optionally restricts who may write to whom (actor id to
+    reachable actor ids); absent means any actor may write to any other.
+    ``actor_rounds`` optionally sets how many rounds one actor joins (default
+    ``rounds``); 0 means the actor skips negotiations and only sees the final
+    actions. Python owns delivery lists and persistence only; content is never
+    judged.
+    """
+
+    enabled: bool = False
+    rounds: int = 1
+    max_rounds: int = 1
+    contacts: dict[str, list[str]] = field(default_factory=dict)
+    actor_rounds: dict[str, int] = field(default_factory=dict)
+
+
+@dataclass
 class RuleEvolutionConfig:
     """Guardrails for how freely metric rules may evolve."""
 
@@ -487,6 +559,11 @@ class WorkshopConfig:
 
     audience: Optional[str] = None
     tone: Optional[str] = None
+    # Most actions a model-played actor takes per turn. Human players pick
+    # one option per turn in a live game; without a cap the model writes
+    # three to five actions per actor, so model-played actors outweigh the
+    # humans. Set it in a live variant only: it changes the actor prompt.
+    actor_actions: Optional[int] = None
 
     def render_guidance(self) -> str:
         """Combined instruction lines, or "" when nothing is declared."""
@@ -513,18 +590,80 @@ class LoggingConfig:
     llm_io: bool = False
 
 
+@dataclass(frozen=True)
+class EventOverride:
+    """One forced or suppressed event, scoped to one turn."""
+
+    event_id: str
+    turn: int
+
+
 @dataclass
 class EventOverrides:
-    """Forced/suppressed events applied to a single executed turn.
+    """Events forced or suppressed in specific turns of a run.
 
-    Used by branch counterfactuals: forced events trigger regardless of the
-    rolled probability, suppressed events never trigger. Both apply only to the
-    `turn` they are scoped to (the first turn executed in the branched run).
+    Set at run time from ``--force-event EVENT_ID@TURN`` /
+    ``--suppress-event EVENT_ID@TURN`` (``run``, ``batch-run``, ``branch``),
+    never declared in YAML. A forced event fires in its turn whatever its
+    condition, eligibility gate, probability and one-shot status; a suppressed
+    event never fires in its turn. Suppression wins if both name the same event
+    and turn (the CLI rejects that combination up front).
     """
 
-    turn: int
-    force: list[str] = field(default_factory=list)
-    suppress: list[str] = field(default_factory=list)
+    force: list[EventOverride] = field(default_factory=list)
+    suppress: list[EventOverride] = field(default_factory=list)
+
+    @classmethod
+    def single_turn(
+        cls, turn: int, force: Iterable[str] = (), suppress: Iterable[str] = ()
+    ) -> "EventOverrides":
+        """Overrides that all apply to one turn (a branch's first turn)."""
+        return cls(
+            force=[EventOverride(event_id, turn) for event_id in force],
+            suppress=[EventOverride(event_id, turn) for event_id in suppress],
+        )
+
+    def is_empty(self) -> bool:
+        return not self.force and not self.suppress
+
+    def for_turn(self, turn: int) -> tuple[set[str], set[str]]:
+        """Return (forced ids, suppressed ids) for one turn."""
+        force = {o.event_id for o in self.force if o.turn == turn}
+        suppress = {o.event_id for o in self.suppress if o.turn == turn}
+        return force, suppress
+
+    def to_dict(self) -> dict:
+        """The ``config.json`` shape: ``{"force": [{"id", "turn"}], "suppress": [...]}``."""
+        return {
+            "force": [{"id": o.event_id, "turn": o.turn} for o in self.force],
+            "suppress": [{"id": o.event_id, "turn": o.turn} for o in self.suppress],
+        }
+
+    @classmethod
+    def from_dict(cls, data: object) -> Optional["EventOverrides"]:
+        """Read a recorded ``event_overrides`` block, current or legacy shape.
+
+        Legacy branch runs recorded ``{"turn": N, "force": [ids], "suppress":
+        [ids]}``; current runs record per-entry turns. Anything unreadable
+        returns None rather than failing a resume.
+        """
+        if not isinstance(data, dict):
+            return None
+        legacy_turn = data.get("turn")
+
+        def entries(key: str) -> list[EventOverride]:
+            out: list[EventOverride] = []
+            for item in data.get(key) or []:
+                if isinstance(item, str) and isinstance(legacy_turn, int):
+                    out.append(EventOverride(item, legacy_turn))
+                elif isinstance(item, dict):
+                    event_id, turn = item.get("id"), item.get("turn")
+                    if isinstance(event_id, str) and isinstance(turn, int):
+                        out.append(EventOverride(event_id, turn))
+            return out
+
+        overrides = cls(force=entries("force"), suppress=entries("suppress"))
+        return None if overrides.is_empty() else overrides
 
 
 @dataclass
@@ -579,6 +718,7 @@ class ScenarioConfig:
     # LLM settings
     llm: LLMConfig = None
     emergent_events: EmergentEventsConfig = field(default_factory=EmergentEventsConfig)
+    negotiations: NegotiationsConfig = field(default_factory=NegotiationsConfig)
     rule_evolution: RuleEvolutionConfig = field(default_factory=RuleEvolutionConfig)
     # Who generated language is for (audience/tone for menus and narrative).
     # Presentation metadata; empty means prompts render as before.
@@ -615,7 +755,7 @@ class ScenarioConfig:
     # Randomness: seed for the derived dice RNG (set at run time if None).
     random_seed: Optional[int] = None
 
-    # Event forcing for branch counterfactuals (set at run time, not in YAML).
+    # Event forcing/suppression per turn (set at run time from the CLI, not in YAML).
     event_overrides: Optional[EventOverrides] = None
 
     # Inheritance (set during loading, not in YAML)

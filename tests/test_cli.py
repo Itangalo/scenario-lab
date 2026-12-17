@@ -1,5 +1,6 @@
 """Tests for CLI module."""
 
+import os
 import pytest
 import sys
 import json
@@ -408,6 +409,8 @@ def test_cli_check_run_integrity_accepts_scenario_directory(tmp_path):
     runs_dir = scenario_dir / "runs"
     (runs_dir / "run-001").mkdir(parents=True)
     (runs_dir / "run-002").mkdir(parents=True)
+    for name in ("run-001", "run-002"):
+        (runs_dir / name / "config.json").write_text("{}", encoding="utf-8")
 
     def fake_report(run_dir):
         return {
@@ -431,6 +434,12 @@ def test_cli_check_run_integrity_max_runs_limits_scope(tmp_path):
     (runs_dir / "run-001").mkdir(parents=True)
     (runs_dir / "run-002").mkdir(parents=True)
     (runs_dir / "run-003").mkdir(parents=True)
+    import time as _time
+
+    for index, name in enumerate(("run-001", "run-002", "run-003")):
+        (runs_dir / name / "config.json").write_text("{}", encoding="utf-8")
+        stamp = _time.time() + index
+        os.utime(runs_dir / name, (stamp, stamp))
     seen = []
 
     def fake_report(run_dir):
@@ -533,6 +542,7 @@ def test_cli_quality_check_accepts_scenario_directory_without_failing_on_diffs(t
     runs_dir = scenario_dir / "runs"
     regressions_dir = scenario_dir / "regressions"
     (runs_dir / "run-001").mkdir(parents=True)
+    (runs_dir / "run-001" / "config.json").write_text("{}", encoding="utf-8")
     _write_manifest(
         regressions_dir / "pairwise.yaml",
         "\n".join(
@@ -584,6 +594,7 @@ def test_cli_quality_check_fail_on_diff_returns_error(tmp_path):
     runs_dir = scenario_dir / "runs"
     regressions_dir = scenario_dir / "regressions"
     (runs_dir / "run-001").mkdir(parents=True)
+    (runs_dir / "run-001" / "config.json").write_text("{}", encoding="utf-8")
     _write_manifest(
         regressions_dir / "pairwise.yaml",
         "\n".join(
@@ -1016,6 +1027,7 @@ def test_cli_batch_resume_scenario_only_launches_incomplete_runs(tmp_path):
         (turn_dir / "4-metrics.json").write_text("{}", encoding="utf-8")
         (turn_dir / "4-world-state.md").write_text("world", encoding="utf-8")
         (turn_dir / "5-notepad.md").write_text("notes", encoding="utf-8")
+        (turn_dir / "6-historical-summary.md").write_text("summary", encoding="utf-8")
 
     captured_specs = []
 

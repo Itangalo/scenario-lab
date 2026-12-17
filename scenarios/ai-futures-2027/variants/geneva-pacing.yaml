@@ -1,0 +1,10 @@
+# Counterfactual arm: the US and China sign an agreement in Geneva in June 2027
+# to limit the automation of AI R&D and pace frontier development. The event is
+# forced in turn 1; everything that follows is up to the actors. Compare with
+# the base scenario's batch (runs/batch-v1/).
+base: "../scenario.yaml"
+name: "AI Futures 2027–2029 — Geneva Pacing Agreement"
+
+patches:
+  - resource: events
+    path: geneva-pacing.events.patch.md

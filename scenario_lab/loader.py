@@ -15,6 +15,7 @@ from .models import (
     ScenarioConfig,
     LLMConfig,
     EmergentEventsConfig,
+    NegotiationsConfig,
     RuleEvolutionConfig,
     WorkshopConfig,
     ConstitutionalEnforcementConfig,
@@ -640,6 +641,7 @@ def load_custom_user_prompts(scenario_dir: Path) -> dict[str, str]:
         "actor.md",
         "metric-rules.md",
         "metrics-update.md",
+        "summarize.md",
         "analysis.md",
         "cohort-comparison.md",
         "constitutional-referee.md",
@@ -865,6 +867,16 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
                     "track_unfired": base_config.emergent_events.track_unfired,
                     "window_turns": base_config.emergent_events.window_turns,
                 },
+                "negotiations": {
+                    "enabled": base_config.negotiations.enabled,
+                    "rounds": base_config.negotiations.rounds,
+                    "max_rounds": base_config.negotiations.max_rounds,
+                    "contacts": {
+                        actor: list(reachable)
+                        for actor, reachable in base_config.negotiations.contacts.items()
+                    },
+                    "actor_rounds": dict(base_config.negotiations.actor_rounds),
+                },
                 "rule_evolution": {
                     "freeze_until_turn": base_config.rule_evolution.freeze_until_turn,
                     "max_changes_per_turn": base_config.rule_evolution.max_changes_per_turn,
@@ -872,6 +884,11 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
                 "workshop": {
                     "audience": base_config.workshop.audience,
                     "tone": base_config.workshop.tone,
+                    **(
+                        {"actor_actions": base_config.workshop.actor_actions}
+                        if base_config.workshop.actor_actions is not None
+                        else {}
+                    ),
                 },
                 # A variant inherits its base's declared state wholesale. The
                 # schema is physics, and an arm that quietly held a different
@@ -969,18 +986,52 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
         max_changes_per_turn=rule_evolution_data.get("max_changes_per_turn", 6),
     )
 
+    negotiations_data = data.get("negotiations", {})
+    if not isinstance(negotiations_data, dict):
+        raise ValueError(f"{path}: 'negotiations' must be a mapping")
+    _negotiations_unknown = set(negotiations_data) - {
+        "enabled", "rounds", "max_rounds", "contacts", "actor_rounds",
+    }
+    if _negotiations_unknown:
+        raise ValueError(
+            f"{path}: negotiations has unknown field(s) "
+            f"{sorted(_negotiations_unknown)}"
+        )
+    negotiations = NegotiationsConfig(
+        enabled=bool(negotiations_data.get("enabled", False)),
+        rounds=negotiations_data.get("rounds", 1),
+        max_rounds=negotiations_data.get("max_rounds", negotiations_data.get("rounds", 1)),
+        contacts={
+            str(actor): [str(other) for other in reachable]
+            for actor, reachable in (negotiations_data.get("contacts") or {}).items()
+        },
+        actor_rounds={
+            str(actor): rounds
+            for actor, rounds in (negotiations_data.get("actor_rounds") or {}).items()
+        },
+    )
+
     workshop_data = data.get("workshop", {})
     if not isinstance(workshop_data, dict):
         raise ValueError(f"{path}: 'workshop' must be a mapping, got: {workshop_data!r}")
-    _workshop_unknown = set(workshop_data) - {"audience", "tone"}
+    _workshop_unknown = set(workshop_data) - {"audience", "tone", "actor_actions"}
     if _workshop_unknown:
         raise ValueError(
             f"{path}: workshop has unknown field(s) {sorted(_workshop_unknown)}; "
-            "known fields are 'audience' and 'tone'."
+            "known fields are 'audience', 'tone' and 'actor_actions'."
+        )
+    actor_actions = workshop_data.get("actor_actions")
+    if actor_actions is not None and (
+        isinstance(actor_actions, bool) or not isinstance(actor_actions, int) or actor_actions < 1
+    ):
+        raise ValueError(
+            f"{path}: workshop.actor_actions must be a whole number of at least 1, "
+            f"got: {actor_actions!r}"
         )
     workshop = WorkshopConfig(
         audience=workshop_data.get("audience"),
         tone=workshop_data.get("tone"),
+        actor_actions=actor_actions,
     )
 
     constitutional_data = data.get("constitutional_enforcement", {})
@@ -998,6 +1049,7 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
         store_schema = parse_store_schema(data.get("store"))
     except StoreSchemaError as err:
         raise ValueError(f"{path}: {err}") from err
+    _load_info_sections(store_schema, _scenario_dir_for(path))
 
     return ScenarioConfig(
         name=data["name"],
@@ -1014,12 +1066,47 @@ def load_config(path: Path, _loading_stack: Optional[List[str]] = None) -> Scena
         store=store_schema,
         llm=llm_config,
         emergent_events=emergent_events,
+        negotiations=negotiations,
         rule_evolution=rule_evolution,
         workshop=workshop,
         constitutional_enforcement=constitutional_enforcement,
         logging=logging_config,
         patches=[*base_patches, *resolve_patch_specs(child_patch_specs, path.parent)],
     )
+
+
+def _scenario_dir_for(config_path: Path) -> Optional[Path]:
+    """Scenario directory holding metrics.md above a config file, if any."""
+    directory = config_path.parent
+    while True:
+        if (directory / "metrics.md").exists():
+            return directory
+        if directory == directory.parent:
+            return None
+        directory = directory.parent
+
+
+def _load_info_sections(schema, scenario_dir: Optional[Path]) -> None:
+    """Enrich a parsed store schema with its info files' sections.
+
+    Best-effort by design: a missing or unreadable file leaves empty
+    sections, and validation owns the error. Loading never fails the scenario
+    -- the file may legitimately appear later in an agent-driven authoring
+    flow, and `validate` is the gate that says so.
+    """
+    from .store import read_info_sections, resolve_info_path
+
+    if scenario_dir is None:
+        return
+    for table in schema.tables.values():
+        if not table.info_file:
+            continue
+        try:
+            table.info_sections = read_info_sections(
+                resolve_info_path(scenario_dir, table.info_file)
+            )
+        except (ValueError, OSError):
+            table.info_sections = {}
 
 
 def _store_schema_to_yaml(schema) -> dict:
@@ -1040,6 +1127,8 @@ def _store_schema_to_yaml(schema) -> dict:
                 entry["required"] = True
             if column.reporting_required:
                 entry["reporting_required"] = True
+            if column.verbatim:
+                entry["verbatim"] = True
             if column.range is not None:
                 entry["range"] = [column.range[0], column.range[1]]
             if column.on_out_of_range != "clamp":
@@ -1059,6 +1148,8 @@ def _store_schema_to_yaml(schema) -> dict:
             body["reporting_required"] = True
         if table.initial:
             body["initial"] = [dict(entry) for entry in table.initial]
+        if table.info_file:
+            body["info_file"] = table.info_file
         out[name] = body
     return out
 
@@ -1109,6 +1200,7 @@ def load_metrics(path: Path) -> Metrics:
     **Min:** 0
     **Max:** 100
     **Unit:** percent
+    **Name:** Readable name (optional; human-facing text only)
     **Start value:** 50
     **Reference points:** (optional)
     - 0: description
@@ -1186,6 +1278,7 @@ def create_metric(metric_id: str, data: dict) -> Metric:
         max_value=max_val,
         unit=unit,
         reference_points=ref_points,
+        name=data.get("name", ""),
     )
 
 
@@ -1193,8 +1286,28 @@ def create_metric(metric_id: str, data: dict) -> Metric:
 # parsed and then dropped, which is invisible unless something looks for it --
 # see `collect_unknown_event_fields`.
 EVENT_FIELDS = frozenset(
-    {"id", "condition", "probability", "can_repeat", "description", "eligible"}
+    {
+        "id",
+        "condition",
+        "probability",
+        "can_repeat",
+        "description",
+        "eligible",
+        # Silent market anchor: one URL field named after its source (or the
+        # neutral "market"), plus the snapshot date and figure.
+        "market",
+        "metaculus",
+        "manifold",
+        "polymarket",
+        "retrieved",
+        "market_probability",
+    }
 )
+
+
+# Field names that carry a market question's URL. The source is read from the
+# URL itself (see market_sources.detect_source); the key is only a label.
+MARKET_URL_KEYS = ("market", "metaculus", "manifold", "polymarket")
 
 
 def load_events(path: Path) -> list[Event]:
@@ -1253,6 +1366,12 @@ def create_event(data: dict) -> Event:
         probability=probability,
         can_repeat=can_repeat,
         eligible=eligible,
+        market_url=next(
+            (data[key] for key in MARKET_URL_KEYS if data.get(key)), ""
+        ),
+        market_retrieved=data.get("retrieved", ""),
+        market_probability=data.get("market_probability", ""),
+        name=data.get("name", ""),
     )
 
 

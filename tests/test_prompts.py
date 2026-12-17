@@ -437,3 +437,17 @@ def test_prompts_omit_workshop_block_when_unset(mock_scenario):
     assert "Audience:" not in system + user
     _, metrics_user = builder.build_metrics_prompt(1, {}, [])
     assert "Who this narrative is for" not in metrics_user
+
+
+def test_actor_prompt_caps_actions_only_when_set(mock_scenario):
+    from scenario_lab.models import WorkshopConfig
+
+    _, user = PromptBuilder(mock_scenario).build_actor_prompt("actor1", turn=1, triggered_events=[])
+    assert "Take at most" not in user
+    mock_scenario.config.workshop = WorkshopConfig(actor_actions=2)
+    _, user = PromptBuilder(mock_scenario).build_actor_prompt("actor1", turn=1, triggered_events=[])
+    assert "Take at most 2 actions this turn" in user
+    assert "(at most 2)" in user
+    mock_scenario.config.workshop = WorkshopConfig(actor_actions=1)
+    _, user = PromptBuilder(mock_scenario).build_actor_prompt("actor1", turn=1, triggered_events=[])
+    assert "Take at most 1 action this turn: the move that matters most" in user

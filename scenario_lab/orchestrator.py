@@ -123,6 +123,18 @@ class _RecordingClient:
         pass
 
 
+# The v5 turn cycle: three phases, not a start-to-end pipeline. Every phase
+# persists before the next starts, so a crash between phases resumes mid-turn
+# (``run_turn(turn, from_phase=...)``) instead of replaying it. The world
+# phase still runs rules, metrics, referee and summary as sub-steps; merging
+# those prompts is separate work that changes run quality, while grouping
+# them changes only where a run can stop and continue.
+PHASE_EVENTS = "events"
+PHASE_ACTORS = "actors"
+PHASE_WORLD = "world"
+PHASES = (PHASE_EVENTS, PHASE_ACTORS, PHASE_WORLD)
+
+
 class Orchestrator:
     """Executes the simulation turn loop with per-task LLM selection."""
 
@@ -418,7 +430,7 @@ class Orchestrator:
         """
         return self.cost_tracker.get_run_costs()
 
-    def check_termination(self) -> Optional["TerminationCondition"]:
+    def check_termination(self, turn: int = 0) -> Optional["TerminationCondition"]:
         """Return the first termination condition that now holds, if any.
 
         Evaluated in Python against current metric values, not by an LLM: whether
@@ -432,7 +444,8 @@ class Orchestrator:
 
         from .validator import eval_boolean_expression
 
-        context = {m.id: m.value for m in self.scenario.metrics.metrics.values()}
+        context: dict = {m.id: m.value for m in self.scenario.metrics.metrics.values()}
+        context["turn"] = turn
         for condition in conditions:
             try:
                 if eval_boolean_expression(condition.when, context):
@@ -441,15 +454,25 @@ class Orchestrator:
                 print(f"  ⚠️  Termination condition '{condition.id}' could not be evaluated: {exc}")
         return None
 
-    def run_turn(self, turn: int) -> TurnResult:
-        """Execute one complete turn.
+    def run_turn(self, turn: int, from_phase: str = PHASE_EVENTS) -> TurnResult:
+        """Execute one turn of the three-phase cycle.
 
         Args:
             turn: Turn number (1-indexed)
+            from_phase: Phase to start from (default: "events"). Later phases
+                reload their inputs from this turn's persisted artifacts instead
+                of rerunning LLM calls, so a run interrupted between phases
+                continues mid-turn. Requires an output manager whose run
+                directory holds the earlier phases' files.
 
         Returns:
             TurnResult with all outputs from the turn
         """
+        if from_phase not in PHASES:
+            raise ValueError(
+                f"Unknown phase '{from_phase}' (phases: {', '.join(PHASES)})"
+            )
+        start_at = PHASES.index(from_phase)
         from .loader import get_time_period
 
         time_period = get_time_period(
@@ -464,63 +487,73 @@ class Orchestrator:
             print(f"TURN {turn}: {time_period}")
             print(f"{'='*60}")
 
-        # Step 1: Determine events
-        if self.progress_tracker:
-            with self.progress_tracker.start_step(1, "") as step:
+        # Phase 1: Events. The previous world state goes in, a list of
+        # triggered events (possibly with prose) comes out. Nothing is
+        # resolved into metrics yet; actors react to the events in prose.
+        if start_at <= 0:
+            if self.progress_tracker:
+                with self.progress_tracker.start_step(1, "") as step:
+                    triggered_events = self._run_events_step(turn)
+                    step.update(f"{len(triggered_events)} events triggered")
+            else:
+                print("\n[1/3] Determining external events...")
                 triggered_events = self._run_events_step(turn)
-                step.update(f"{len(triggered_events)} events triggered")
+                print(f"  → {len(triggered_events)} events triggered")
+
+            if self.output_manager:
+                self.output_manager.save_events(turn, triggered_events)
+                self._record_phase(turn, PHASE_EVENTS)
         else:
-            print("\n[1/5] Determining external events...")
-            triggered_events = self._run_events_step(turn)
-            print(f"  → {len(triggered_events)} events triggered")
+            triggered_events = self._load_events_phase(turn)
+            print(f"\n[1/3] Events reloaded ({len(triggered_events)} triggered)")
 
-        if self.output_manager:
-            self.output_manager.save_events(turn, triggered_events)
+        # Phase 2: Actor actions. The previous world state plus the triggered
+        # events goes in, one action description per actor comes out. When
+        # negotiations are enabled, private rounds run first: each recipient's
+        # inbox and each sender's outbox join its action prompt, and the full
+        # record rides into the world phase so the Game Master can hold actors
+        # to agreements and price leaks.
+        from .negotiations import render_record
 
-        # Step 2: Get actor actions
-        if self.progress_tracker:
-            with self.progress_tracker.start_step(2, "") as step:
-                actor_outputs = self._run_actors_step(turn, triggered_events)
-                step.update(f"{len(actor_outputs)} actors responded")
+        negotiation_record = ""
+        if start_at > 1:
+            negotiation_record = self._load_negotiation_record(turn)
+        if start_at <= 1:
+            negotiation_inboxes, negotiation_outboxes, delivered_all = (
+                self._run_negotiations(turn, triggered_events)
+            )
+            negotiation_record = render_record(delivered_all)
+            if self.progress_tracker:
+                with self.progress_tracker.start_step(2, "") as step:
+                    actor_outputs = self._run_actors_step(
+                        turn, triggered_events,
+                        negotiation_inboxes, negotiation_outboxes,
+                    )
+                    step.update(f"{len(actor_outputs)} actors responded")
+            else:
+                print("\n[2/3] Getting actor actions...")
+                actor_outputs = self._run_actors_step(
+                    turn, triggered_events,
+                    negotiation_inboxes, negotiation_outboxes,
+                )
+                print(f"  → {len(actor_outputs)} actors responded")
+
+            self._apply_actor_phase_state(turn, actor_outputs, triggered_events)
+            self._record_phase(turn, PHASE_ACTORS)
         else:
-            print("\n[2/5] Getting actor actions...")
-            actor_outputs = self._run_actors_step(turn, triggered_events)
-            print(f"  → {len(actor_outputs)} actors responded")
+            actor_outputs = self._load_actors_phase(turn)
+            print(f"\n[2/3] Actor actions reloaded ({len(actor_outputs)} actors)")
 
-        # Statement ledgers: apply any changes the actors proposed. Runs before
-        # the rules step so the rest of the turn sees the updated ledgers.
-        statement_outcomes = self._process_statement_changes(
-            turn, actor_outputs, triggered_events
-        )
-        applied = sum(
-            1
-            for outcomes in statement_outcomes.values()
-            for outcome in outcomes
-            if outcome.verdict == "applied"
-        )
-        if applied:
-            print(f"  → {applied} statement change(s) applied")
-
-        # Declared persistent state: apply this turn's commands. Same placement
-        # and same reason as the statement step above.
-        store_outcomes = self._process_store_changes(turn, actor_outputs)
-        store_applied = sum(
-            1
-            for outcomes in store_outcomes.values()
-            for outcome in outcomes
-            if outcome.verdict == "applied"
-        )
-        if store_applied:
-            print(f"  → {store_applied} store change(s) applied")
-
-        # Step 3: Update metric rules
+        # Phase 3: World update. Triggered events, actor actions and world
+        # rules go in; action success, ledger updates, new world state and
+        # narrative come out. Rules are adjusted rarely, not rewritten.
         if self.progress_tracker:
             with self.progress_tracker.start_step(3, "") as step:
                 new_rules = self._run_rules_step(turn, actor_outputs, triggered_events)
                 self.scenario.metric_rules = new_rules
                 step.update("Rules updated")
         else:
-            print("\n[3/5] Updating metric rules...")
+            print("\n[3/3] Updating world: rules, metrics, narrative...")
             new_rules = self._run_rules_step(turn, actor_outputs, triggered_events)
             self.scenario.metric_rules = new_rules
             print(f"  → Rules updated")
@@ -528,14 +561,18 @@ class Orchestrator:
         if self.output_manager:
             self.output_manager.save_metric_rules(turn, new_rules)
 
-        # Step 4: Update metrics and generate narrative
+        # Update metrics and generate narrative
         if self.progress_tracker:
-            with self.progress_tracker.start_step(4, "") as step:
-                new_metrics, narrative, notepad = self._run_metrics_step(turn, actor_outputs, triggered_events)
+            with self.progress_tracker.start_step(3, "") as step:
+                new_metrics, narrative, notepad = self._run_metrics_step(
+                    turn, actor_outputs, triggered_events, negotiation_record
+                )
                 step.update("Metrics and narrative updated")
         else:
-            print("\n[4/6] Updating metrics and generating narrative...")
-            new_metrics, narrative, notepad = self._run_metrics_step(turn, actor_outputs, triggered_events)
+            print("  Updating metrics and generating narrative...")
+            new_metrics, narrative, notepad = self._run_metrics_step(
+                turn, actor_outputs, triggered_events, negotiation_record
+            )
             print(f"  → Metrics and narrative updated")
 
         if self.output_manager:
@@ -543,16 +580,16 @@ class Orchestrator:
             self.output_manager.save_notepad(turn, notepad)
             self.output_manager.update_summary(turn, new_metrics)
 
-        # Step 5: Constitutional referee (optional)
+        # Constitutional referee (optional sub-step of the world phase)
         if self.scenario.constitution:
             if self.progress_tracker:
-                with self.progress_tracker.start_step(5, "") as step:
+                with self.progress_tracker.start_step(3, "") as step:
                     new_metrics, narrative = self._run_constitutional_referee_step(
                         turn, new_metrics, narrative, notepad=notepad
                     )
                     step.update("Constitution validated")
             else:
-                print("\n[5/6] Validating against constitutional constraints...")
+                print("  Validating against constitutional constraints...")
                 new_metrics, narrative = self._run_constitutional_referee_step(
                     turn, new_metrics, narrative, notepad=notepad
                 )
@@ -563,19 +600,19 @@ class Orchestrator:
                 self.output_manager.save_metrics_and_narrative(turn, new_metrics, narrative)
                 self.output_manager.update_summary(turn, new_metrics)
 
-        # Step 6: Update historical summary
+        # Update historical summary (sub-step of the world phase)
         if self.progress_tracker:
-            with self.progress_tracker.start_step(6, "") as step:
+            with self.progress_tracker.start_step(3, "") as step:
                 new_historical_summary = self._run_summarization_step(turn, narrative)
                 step.update("Summary updated")
         else:
-            step_num = "6/6" if self.scenario.constitution else "5/5"
-            print(f"\n[{step_num}] Updating historical summary...")
+            print("  Updating historical summary...")
             new_historical_summary = self._run_summarization_step(turn, narrative)
             print(f"  → Summary updated")
 
         if self.output_manager:
             self.output_manager.save_historical_summary(turn, new_historical_summary)
+            self._record_phase(turn, PHASE_WORLD)
 
         # Update scenario state
         self._update_scenario_state(new_metrics, narrative, new_historical_summary, notepad, turn, time_period)
@@ -599,6 +636,184 @@ class Orchestrator:
             narrative=narrative,
             notepad=notepad,
         )
+
+    def _record_phase(self, turn: int, phase: str) -> None:
+        """Persist a completed phase, when there is somewhere to persist to."""
+        if self.output_manager is not None:
+            self.output_manager.record_phase(turn, phase)
+
+    def _turn_dir(self, turn: int):
+        """This turn's artifact directory, without creating it.
+
+        Loading a skipped phase must never conjure an empty turn directory
+        into existence: that would look like progress to resume detection.
+        """
+        from pathlib import Path
+
+        if self.output_manager is None or self.output_manager.run_dir is None:
+            raise ValueError(
+                "Resuming from a later phase needs an output manager with a "
+                "run directory holding this turn's earlier phases"
+            )
+        return Path(self.output_manager.run_dir) / f"turn-{turn:02d}"
+
+    def _apply_actor_phase_state(
+        self,
+        turn: int,
+        actor_outputs: dict[str, str],
+        triggered_events: list[dict],
+    ) -> None:
+        """Apply what the actors wrote, so the world phase sees it.
+
+        Statement ledgers and store records are Python-owned: they change only
+        here, never inside the world phase. Runs before the rules step so the
+        rest of the turn sees the updated ledgers.
+        """
+        statement_outcomes = self._process_statement_changes(
+            turn, actor_outputs, triggered_events
+        )
+        applied = sum(
+            1
+            for outcomes in statement_outcomes.values()
+            for outcome in outcomes
+            if outcome.verdict == "applied"
+        )
+        if applied:
+            print(f"  → {applied} statement change(s) applied")
+
+        store_outcomes = self._process_store_changes(turn, actor_outputs)
+        store_applied = sum(
+            1
+            for outcomes in store_outcomes.values()
+            for outcome in outcomes
+            if outcome.verdict == "applied"
+        )
+        if store_applied:
+            print(f"  → {store_applied} store change(s) applied")
+
+    def _load_events_phase(self, turn: int) -> list[dict]:
+        """Reload a skipped events phase from this turn's artifacts.
+
+        Re-enters each triggered event into the run's history, An interrupted
+        turn never reached the metrics write that would have persisted them,
+        so without this the rerun's event log silently drops the turn. Entries
+        already present (a second resume of the same turn) are not duplicated.
+        """
+        import json
+
+        events_file = self._turn_dir(turn) / "1-events.json"
+        if not events_file.is_file():
+            raise ValueError(
+                f"Cannot resume turn {turn} after the events phase: "
+                f"{events_file} is missing"
+            )
+        triggered: list[dict] = json.loads(events_file.read_text(encoding="utf-8"))
+        # Emerging developments are bookkeeping over the evaluations, so the
+        # persisted evaluations replay exactly: without this a resumed turn
+        # renders and persists the previous turn's list (stale) instead of
+        # this turn's. The update is idempotent over identical evaluations.
+        evaluations_file = self._turn_dir(turn) / "1-event-evaluations.json"
+        if evaluations_file.is_file():
+            try:
+                evaluations = json.loads(evaluations_file.read_text(encoding="utf-8"))
+            except ValueError:
+                evaluations = None
+            if isinstance(evaluations, list):
+                self._update_emerging_developments(turn, evaluations)
+        elif self.scenario.config.emergent_events.track_unfired:
+            print(
+                f"  Warning: {evaluations_file.name} missing, emerging "
+                "developments stay as restored"
+            )
+        known = {event.id: event for event in self.scenario.events}
+        for entry in triggered:
+            event_id = entry.get("id")
+            if not event_id or any(
+                log.get("turn") == turn and log.get("id") == event_id
+                for log in self.scenario.event_log
+            ):
+                continue
+            event_obj = known.get(event_id)
+            repeatable = (
+                event_id.startswith("emergent_")
+                or event_obj is None
+                or event_obj.can_repeat
+            )
+            self._record_occurrence(turn, event_id, repeatable=repeatable)
+        return triggered
+
+    def _load_negotiation_record(self, turn: int) -> str:
+        """Reload the Game Master negotiation record from this turn's artifacts.
+
+        Round prompts are never rerun on a resume into the world phase, so the
+        record is rebuilt from the persisted messages rather than going empty:
+        the rerun's metrics prompt then sees what the original saw.
+        """
+        import json
+
+        try:
+            messages_file = (
+                self._turn_dir(turn) / "2-negotiations" / "messages.json"
+            )
+            entries = json.loads(messages_file.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            return ""
+        if not isinstance(entries, list):
+            return ""
+        lines = [
+            f"{entry.get('from')} → {entry.get('to')} "
+            f"(round {entry.get('round')}): {entry.get('text')}"
+            for entry in entries
+            if isinstance(entry, dict)
+        ]
+        return "\n".join(lines)
+
+    def _load_actors_phase(self, turn: int) -> dict[str, str]:
+        """Reload a skipped actors phase and restore its Python-owned state.
+
+        Actor responses are read back verbatim; statement ledgers, last
+        responses and store records are restored from this turn's files with
+        the same readers resume uses, so the world phase sees exactly what it
+        would have seen had the actors just answered.
+        """
+        import json
+
+        from .statements import parse_ledger_file
+
+        actors_dir = self._turn_dir(turn) / "2-actors"
+        outputs: dict[str, str] = {}
+        for actor_id, actor in self.scenario.actors.items():
+            response_file = actors_dir / f"{actor_id}.md"
+            if not response_file.is_file():
+                raise ValueError(
+                    f"Cannot resume turn {turn} after the actors phase: "
+                    f"{response_file} is missing"
+                )
+            outputs[actor_id] = response_file.read_text(encoding="utf-8")
+            actor.last_actions = outputs[actor_id]
+            ledger_file = actors_dir / f"{actor_id}-statements.md"
+            if ledger_file.is_file():
+                loaded = parse_ledger_file(ledger_file.read_text(encoding="utf-8"))
+                if loaded:
+                    actor.statements = loaded
+        if self.scenario.store is not None:
+            # Actor files are saved sequentially as each actor's writes apply,
+            # so each holds the cumulative state: restore in actor order and
+            # let the last file present win (a crash mid-step leaves exactly
+            # the writes that had applied). Never touch 4-world-store.json
+            # here: it holds post-world state, and the world phase is about
+            # to rerun -- restoring it would apply every adjustment twice.
+            restored = False
+            for actor_id in self.scenario.actors:
+                state_file = actors_dir / f"{actor_id}-store.json"
+                if state_file.is_file():
+                    self.scenario.store.restore(
+                        json.loads(state_file.read_text(encoding="utf-8"))
+                    )
+                    restored = True
+            if restored:
+                self.scenario.store.current_turn = turn
+        return outputs
 
     def _event_roll(self, turn: int, event_id: str) -> float:
         """Return a deterministic dice roll in [0, 1) for one event this turn.
@@ -625,6 +840,7 @@ class Orchestrator:
         force_ids: set,
         triggered: list,
         evaluations: list,
+        suppress_ids: Optional[set] = None,
     ) -> None:
         """Settle every mutually exclusive family that is live this turn.
 
@@ -633,14 +849,21 @@ class Orchestrator:
         for the others. An ``exactly_one`` group resolves even when the events
         step listed none of its members: that is the whole point of declaring
         one, and the default member carries it.
-        """
-        from .event_groups import resolve_group
 
+        A forced member wins its group, in any turn: forcing overrides
+        ``due_turns`` as it overrides an event's own gate. A member suppressed
+        this turn never fires, even when the default or the run's history would
+        elect it; the group then fires nothing.
+        """
+        from .event_groups import GroupResolution, resolve_group
+
+        suppress_ids = suppress_ids or set()
         for group in groups:
-            if not group.is_due(turn):
+            if not self._group_live(group, turn, force_ids):
                 continue
+            forced_members = tuple(m for m in group.members if m in force_ids)
             pending = pending_groups.get(group.id, [])
-            if not pending and group.resolution != "exactly_one":
+            if not pending and group.resolution != "exactly_one" and not forced_members:
                 continue
 
             weights = group_weights.get(group.id, {})
@@ -651,15 +874,23 @@ class Orchestrator:
                 roll,
                 event_log=self.scenario.event_log,
                 turn=turn,
-                forced=tuple(m for m in group.members if m in force_ids),
+                forced=forced_members,
             )
+            if outcome.chosen is not None and outcome.chosen in suppress_ids:
+                outcome = GroupResolution(
+                    group.id, None, "suppressed", f"'{outcome.chosen}' suppressed by event override"
+                )
 
             for evaluation in pending:
                 member_id = evaluation.get("id")
                 evaluation["group_roll"] = roll
                 evaluation["group_basis"] = outcome.basis
+                if member_id in suppress_ids:
+                    evaluation["suppressed"] = True
                 if member_id == outcome.chosen:
                     evaluation["triggered"] = True
+                    if outcome.basis == "forced":
+                        evaluation["forced"] = True
                 else:
                     evaluation["triggered"] = False
                     evaluation["suppressed_by_group"] = group.id
@@ -678,6 +909,11 @@ class Orchestrator:
                 )
                 continue
 
+            # Measured before the occurrence is recorded, which would otherwise
+            # make every forced one-shot look already spent.
+            bypassed = (
+                self._forced_bypasses(event_obj, turn) if outcome.basis == "forced" else []
+            )
             print(
                 f"  ✓ Event triggered: {outcome.chosen} "
                 f"(group {group.id}, {outcome.basis}: {outcome.detail})"
@@ -699,24 +935,98 @@ class Orchestrator:
                     "triggered": True,
                     "unlisted_by_model": True,
                 }
+                if outcome.basis == "forced":
+                    record["forced"] = True
+                    record["probability"] = None
+                    if bypassed:
+                        record["forced_past"] = bypassed
                 pending.append(record)
                 pending_groups[group.id] = pending
                 evaluations.append(record)
                 triggered.append({"id": outcome.chosen, "probability": record["probability"]})
             else:
+                if bypassed:
+                    listed["forced_past"] = bypassed
                 triggered.append(
                     {"id": outcome.chosen, "probability": listed.get("probability", 0.0)}
                 )
 
-    def _event_override_for_turn(self, turn: int):
-        """Return the EventOverrides scoped to this turn, if any."""
+    @staticmethod
+    def _group_live(group, turn: int, force_ids: set) -> bool:
+        """A group resolves in its due turns, or in any turn a member is forced."""
+        return group.is_due(turn) or any(m in force_ids for m in group.members)
+
+    def _forced_bypasses(self, event_obj, turn: int) -> list[str]:
+        """Name the checks a forced event would otherwise have failed this turn."""
+        bypassed: list[str] = []
+        if event_obj.eligible:
+            from .validator import eval_boolean_expression
+
+            try:
+                if not eval_boolean_expression(
+                    event_obj.eligible, build_expression_env(self.scenario, turn)
+                ):
+                    bypassed.append(f"eligibility gate: {event_obj.eligible}")
+            except (NameError, ValueError, TypeError, SyntaxError):
+                pass
+        if event_obj.occurred and not event_obj.can_repeat:
+            bypassed.append("already occurred and cannot repeat")
+        return bypassed
+
+    def _fire_unlisted_forced(
+        self,
+        turn: int,
+        force_ids: set,
+        grouped_members: dict,
+        triggered: list,
+        evaluations: list,
+    ) -> None:
+        """Fire forced events the events step did not list (or listed unusably).
+
+        The override puts the event in the triggered list whatever the model
+        judged; whether the narrative honours it stays with the Game Master.
+        Group members are left to ``_resolve_event_groups``, where a forced
+        member wins its family.
+        """
+        fired = {
+            e.get("id") for e in evaluations if isinstance(e, dict) and e.get("triggered")
+        }
+        for event_id in sorted(force_ids):
+            if event_id in fired or event_id in grouped_members:
+                continue
+            event_obj = next((e for e in self.scenario.events if e.id == event_id), None)
+            if event_obj is None:
+                print(f"  Warning: Forced event '{event_id}' is not in this scenario; ignored.")
+                continue
+            record: dict = {
+                "id": event_id,
+                "probability": None,
+                "triggered": True,
+                "forced": True,
+                "unlisted_by_model": True,
+            }
+            bypassed = self._forced_bypasses(event_obj, turn)
+            if bypassed:
+                record["forced_past"] = bypassed
+            evaluations.append(record)
+            triggered.append({"id": event_id, "probability": None})
+            print(f"  ✓ Event triggered (forced, not listed by the events step): {event_id}")
+            self._record_occurrence(turn, event_id, repeatable=event_obj.can_repeat)
+
+    def _event_override_for_turn(self, turn: int) -> tuple[set[str], set[str]]:
+        """Return (forced ids, suppressed ids) for this turn.
+
+        Suppression wins over forcing for the same id, keeping behaviour
+        unambiguous for legacy configs (the CLI rejects the combination).
+        """
         overrides = self.scenario.config.event_overrides
-        if overrides is not None and overrides.turn == turn:
-            return overrides
-        return None
+        if overrides is None:
+            return set(), set()
+        force_ids, suppress_ids = overrides.for_turn(turn)
+        return force_ids - suppress_ids, suppress_ids
 
     def _run_events_step(self, turn: int) -> list[dict]:
-        """Step 1: Determine which events occur.
+        """Phase 1 (events): Determine which events occur.
 
         Returns:
             List of triggered events with their probabilities
@@ -974,9 +1284,7 @@ class Orchestrator:
                 )
             candidate_events, sample_skipped = self._aggregate_event_samples(samples)
 
-        override = self._event_override_for_turn(turn)
-        force_ids = set(override.force) if override else set()
-        suppress_ids = set(override.suppress) if override else set()
+        force_ids, suppress_ids = self._event_override_for_turn(turn)
 
         triggered: list[dict] = []
         evaluations: list[dict] = list(sample_skipped)
@@ -1017,7 +1325,13 @@ class Orchestrator:
                 evaluations.append(evaluation)
                 continue
 
-            if event_obj is not None:
+            if event_obj is not None and event_id in force_ids:
+                # A forced event fires whatever its gate and one-shot status;
+                # record what the override overrode, for analysis.
+                bypassed = self._forced_bypasses(event_obj, turn)
+                if bypassed:
+                    event_data["forced_past"] = bypassed
+            elif event_obj is not None:
                 # Deterministic eligibility gate: a candidate for an event whose
                 # declared `Eligible:` expression is false this turn is rejected
                 # regardless of the probability the model attached to it.
@@ -1026,7 +1340,7 @@ class Orchestrator:
 
                     try:
                         gate_open = eval_boolean_expression(
-                            event_obj.eligible, build_expression_env(self.scenario)
+                            event_obj.eligible, build_expression_env(self.scenario, turn)
                         )
                     except (NameError, ValueError, TypeError, SyntaxError) as exc:
                         print(
@@ -1121,7 +1435,7 @@ class Orchestrator:
             # dice. Their probabilities become the family's relative weights
             # and one roll decides the whole group, after this loop.
             group = grouped_members.get(event_id)
-            if group is not None and not group.is_due(turn):
+            if group is not None and not self._group_live(group, turn, force_ids):
                 # A member never rolls its own dice. Outside the group's due
                 # turns the family is not resolving at all, so a candidate the
                 # model listed anyway is dropped rather than falling through to
@@ -1192,8 +1506,17 @@ class Orchestrator:
 
             evaluations.append(evaluation)
 
+        self._fire_unlisted_forced(turn, force_ids, grouped_members, triggered, evaluations)
+
         self._resolve_event_groups(
-            turn, groups, pending_groups, group_weights, force_ids, triggered, evaluations
+            turn,
+            groups,
+            pending_groups,
+            group_weights,
+            force_ids,
+            triggered,
+            evaluations,
+            suppress_ids=suppress_ids,
         )
 
         return triggered, evaluations
@@ -1266,35 +1589,260 @@ class Orchestrator:
 
         return aggregated, skipped
 
-    def _run_actors_step(self, turn: int, triggered_events: list[dict]) -> dict[str, str]:
-        """Step 2: Get actions from each actor.
+    def _run_negotiations(
+        self,
+        turn: int,
+        triggered_events: list[dict],
+        writers: Optional[list[str]] = None,
+        unavailable: Optional[dict[str, str]] = None,
+    ) -> tuple[dict[str, list], dict[str, list], dict[str, list]]:
+        """Optional private rounds before the action write-up.
+
+        Each round every participant is asked for notes simultaneously (so
+        prompts run in parallel, like the actors step); delivered notes join
+        each recipient's inbox for the next round and for the final actions.
+        The loop runs at least the planned ``rounds`` and at most
+        ``max_rounds``, seats every actor not capped by ``actor_rounds``,
+        and stops early on a silent round past the planned rounds: with no
+        new information a further round only spends money.
+
+        ``writers`` optionally restricts who sends notes (live games pass the
+        model-played actors: human teams negotiate face-to-face in the room).
+        ``unavailable`` maps actor ids to a rejection reason for notes
+        addressed to them. Delivery policy (unknown/self/contacts) still
+        applies against the full cast.
+
+        Returns ``(inboxes, outboxes, delivered_all)``: notes received per
+        actor, notes sent plus delivery failures per actor (a sender that
+        never sees its own offer cannot act on the reply, and an undelivered
+        note must say so rather than read as ignored), and every delivered
+        note for the Game Master record.
+        """
+        from .negotiations import (
+            deliver,
+            parse_message_block,
+            participants_for_round,
+            render_inbox,
+            render_sent,
+        )
+
+        cfg = self.scenario.config.negotiations
+        actor_ids = list(self.scenario.actors.keys())
+        writing = list(writers) if writers is not None else list(actor_ids)
+        inboxes: dict[str, list] = {actor_id: [] for actor_id in actor_ids}
+        outboxes: dict[str, dict] = {
+            actor_id: {"sent": [], "rejected": []} for actor_id in actor_ids
+        }
+        delivered_all: list = []
+        if not cfg.enabled:
+            return inboxes, outboxes, delivered_all
+        if self.output_manager is not None:
+            # A rerun replaces the aborted attempt wholesale: without this,
+            # messages.json would merge notes from both attempts and stale
+            # round-NN.md files from a longer earlier attempt would remain.
+            # (Actor outputs behave the same way -- rerun files overwrite.)
+            import shutil
+
+            shutil.rmtree(
+                self._turn_dir(turn) / "2-negotiations", ignore_errors=True
+            )
+        planned = max(int(cfg.rounds), 1)
+        # ``rounds`` is a guaranteed minimum, so the round cap -- and the
+        # participation limit -- is the larger of the two. (A config override
+        # such as ``negotiations.rounds=3`` leaves ``max_rounds`` at its
+        # loaded default; using ``max_rounds`` alone would silently stop
+        # after round 1.)
+        cap = max(int(cfg.max_rounds), planned)
+
+        def reachable_for(writer_id: str) -> list[str]:
+            """Recipients a note from this writer could actually reach."""
+            allowed = cfg.contacts.get(writer_id)
+            if allowed is None:
+                allowed = [a for a in actor_ids if a != writer_id]
+            closed = {k.lower() for k in (unavailable or {})}
+            known = {a.lower() for a in actor_ids}
+            return [
+                a for a in allowed
+                if a != writer_id and a.lower() in known and a.lower() not in closed
+            ]
+
+        # A writer with nobody to write to (live games where every other
+        # actor is human-played, or an empty contacts list) would burn a paid
+        # call per round for notes that can only bounce: it sits out.
+        writing = [w for w in writing if reachable_for(w)]
+
+        round_no = 0
+        while round_no < cap:
+            round_no += 1
+            participants = participants_for_round(
+                writing, round_no, cap, cfg.actor_rounds
+            )
+            if not participants:
+                break
+
+            round_delivered: list = []
+            round_rejected: list = []
+            round_malformed: list[str] = []
+
+            def run_note(writer_id: str) -> tuple[str, LLMResponse, object]:
+                client = self.client_for_actor(writer_id)
+                reachable = reachable_for(writer_id)
+                box = outboxes[writer_id]
+                system, user = self.prompt_builder.build_actor_prompt(
+                    writer_id,
+                    turn,
+                    triggered_events,
+                    previous_actions=self.scenario.actors[writer_id].last_actions,
+                    negotiation_messages=render_inbox(inboxes[writer_id]),
+                    negotiation_outbox=render_sent(box["sent"], box["rejected"]),
+                    negotiation_instructions=(
+                        f"## Private negotiations (round {round_no})\n\n"
+                        "Before actions are decided, you may send short private "
+                        "notes to other actors: offers, warnings, requests, "
+                        "reactions to what they sent you. Only the recipients "
+                        "see your notes -- though a recipient may quote them "
+                        "onward, so nothing private is guaranteed to stay "
+                        "private.\n\n"
+                        f"You may write to: {', '.join(reachable) if reachable else '(no one)'}. "
+                        "If you have nothing worth sending, stay silent."
+                    ),
+                    negotiation_round=True,
+                )
+                response = client.complete(system, user)
+                pending = getattr(self._llm_io_context, "pending", None)
+                self._llm_io_context.pending = None
+                return writer_id, response, pending
+
+            if len(participants) > 1:
+                with ThreadPoolExecutor(max_workers=min(len(participants), 8)) as executor:
+                    futures = {
+                        executor.submit(run_note, writer_id): writer_id
+                        for writer_id in participants
+                    }
+                    replies: dict[str, str] = {}
+                    for future in as_completed(futures):
+                        writer_id, response, pending = future.result()
+                        if pending is not None:
+                            self._llm_io_context.pending = pending
+                        self._record_llm_call(
+                            turn, f"negotiation:{writer_id}:r{round_no}", response
+                        )
+                        replies[writer_id] = response.content
+            else:
+                writer_id = participants[0]
+                _, response, pending = run_note(writer_id)
+                if pending is not None:
+                    self._llm_io_context.pending = pending
+                self._record_llm_call(
+                    turn, f"negotiation:{writer_id}:r{round_no}", response
+                )
+                replies = {writer_id: response.content}
+
+            # Deliver in actor order so the artifacts read deterministically
+            # whatever order the threads finished in.
+            for writer_id in participants:
+                entries, malformed = parse_message_block(
+                    replies[writer_id], round_no, writer_id
+                )
+                round_malformed.extend(f"{writer_id}: {line}" for line in malformed)
+                delivered, rejected = deliver(
+                    entries, writer_id, round_no, actor_ids, cfg.contacts,
+                    unavailable=unavailable,
+                )
+                for message in delivered:
+                    inboxes[message.recipient].append(message)
+                    outboxes[writer_id]["sent"].append(message)
+                    delivered_all.append(message)
+                for item in rejected:
+                    outboxes[writer_id]["rejected"].append(item)
+                round_delivered.extend(delivered)
+                round_rejected.extend(rejected)
+
+            if self.output_manager:
+                self.output_manager.save_negotiation_round(
+                    turn, round_no, round_delivered, round_rejected, round_malformed
+                )
+            print(
+                f"  → Negotiation round {round_no}: "
+                f"{len(round_delivered)} delivered, {len(round_rejected)} rejected"
+            )
+            if not round_delivered and round_no >= planned:
+                break
+
+        return inboxes, outboxes, delivered_all
+
+    def generate_actor_action(
+        self,
+        actor_id: str,
+        turn: int,
+        triggered_events: list[dict],
+        negotiation_messages: str = "",
+        negotiation_outbox: str = "",
+    ) -> tuple[str, LLMResponse, object]:
+        """Generate one actor's action write-up: prompt, call, raw parts.
+
+        Shared by the actors step and live games with model-played actors, so
+        a model playing an actor in a workshop answers exactly as it would in
+        a simulated turn. Returns ``(content, response, pending_io)`` where the
+        pending transcript replays on the calling thread -- the recording
+        wrapper buffers per thread, which the main thread cannot see, so the
+        caller replays it before ``_record_llm_call`` or the transcript is
+        silently never written.
+        """
+        client = self.client_for_actor(actor_id)
+        system, user = self.prompt_builder.build_actor_prompt(
+            actor_id,
+            turn,
+            triggered_events,
+            previous_actions=self.scenario.actors[actor_id].last_actions,
+            negotiation_messages=negotiation_messages,
+            negotiation_outbox=negotiation_outbox,
+        )
+        response = client.complete(system, user)
+        pending = getattr(self._llm_io_context, "pending", None)
+        self._llm_io_context.pending = None
+        return response.content, response, pending
+
+    def _run_actors_step(
+        self,
+        turn: int,
+        triggered_events: list[dict],
+        negotiation_inboxes: Optional[dict[str, list]] = None,
+        negotiation_outboxes: Optional[dict[str, dict]] = None,
+    ) -> dict[str, str]:
+        """Phase 2: Get actions from each actor.
 
         Args:
             turn: Current turn number
             triggered_events: List of events that occurred
+            negotiation_inboxes: Private notes per actor from the negotiation
+                rounds, rendered into each recipient's prompt. Empty when
+                negotiations are off or nobody wrote.
+            negotiation_outboxes: Per actor, the notes it sent plus its
+                delivery failures, rendered into its own prompt so it can act
+                on replies to its offers.
 
         Returns:
             Dict mapping actor_id to their markdown output
         """
+        from .negotiations import render_inbox, render_sent
+
         outputs = {}
         actor_ids = list(self.scenario.actors.keys())
+        inboxes = negotiation_inboxes or {}
+        outboxes = negotiation_outboxes or {}
+
+        def _outbox(actor_id: str) -> str:
+            box = outboxes.get(actor_id, {})
+            return render_sent(box.get("sent", []), box.get("rejected", []))
 
         def run_actor(actor_id: str) -> tuple[str, LLMResponse, object]:
             """Execute one actor prompt and return raw response plus I/O record."""
-            client = self.client_for_actor(actor_id)
-            system, user = self.prompt_builder.build_actor_prompt(
-                actor_id,
-                turn,
-                triggered_events,
-                previous_actions=self.scenario.actors[actor_id].last_actions,
+            _, response, pending = self.generate_actor_action(
+                actor_id, turn, triggered_events,
+                negotiation_messages=render_inbox(inboxes.get(actor_id, [])),
+                negotiation_outbox=_outbox(actor_id),
             )
-            response = client.complete(system, user)
-            # The recording wrapper buffered this call on this worker thread,
-            # which the main thread cannot see (thread-local). Carry it back
-            # for replay there – the same pattern the multi-sample events path
-            # uses – otherwise the actor transcript is silently never written.
-            pending = getattr(self._llm_io_context, "pending", None)
-            self._llm_io_context.pending = None
             return actor_id, response, pending
 
         # Parallelize actor prompts when possible (independent prompts)
@@ -1322,18 +1870,15 @@ class Orchestrator:
             actor = self.scenario.actors[actor_id]
             print(f"  → {actor.name}...")
 
-            # Get appropriate client for this actor
-            client = self.client_for_actor(actor_id)
-
-            system, user = self.prompt_builder.build_actor_prompt(
-                actor_id,
-                turn,
-                triggered_events,
-                previous_actions=self.scenario.actors[actor_id].last_actions,
+            content, response, pending = self.generate_actor_action(
+                actor_id, turn, triggered_events,
+                negotiation_messages=render_inbox(inboxes.get(actor_id, [])),
+                negotiation_outbox=_outbox(actor_id),
             )
-            response = client.complete(system, user)
+            if pending is not None:
+                self._llm_io_context.pending = pending
             self._record_llm_call(turn, f"actor:{actor_id}", response)
-            outputs[actor_id] = response.content
+            outputs[actor_id] = content
 
             # Update actor's last actions in scenario
             self.scenario.actors[actor_id].last_actions = response.content
@@ -1780,7 +2325,7 @@ class Orchestrator:
     def _run_rules_step(
         self, turn: int, actor_outputs: dict[str, str], triggered_events: list[dict]
     ) -> str:
-        """Step 3: Update metric rules.
+        """World phase, rules sub-step: Update metric rules.
 
         Args:
             turn: Current turn number
@@ -2007,20 +2552,27 @@ class Orchestrator:
         )
 
     def _run_metrics_step(
-        self, turn: int, actor_outputs: dict[str, str], triggered_events: list[dict]
+        self,
+        turn: int,
+        actor_outputs: dict[str, str],
+        triggered_events: list[dict],
+        negotiation_record: str = "",
     ) -> tuple[dict, str, str]:
-        """Step 4: Update metrics and generate narrative.
+        """World phase, metrics sub-step: update metrics, narrate, take notes.
 
         Args:
             turn: Current turn number
             actor_outputs: Dict of actor outputs
             triggered_events: List of events that occurred
+            negotiation_record: Private notes exchanged this turn, for the
+                Game Master to hold actors to and price leaks from. Empty
+                when negotiations are off or silent.
 
         Returns:
             Tuple of (metrics dict, narrative string, notepad string)
         """
         system, user = self.prompt_builder.build_metrics_prompt(
-            turn, actor_outputs, triggered_events
+            turn, actor_outputs, triggered_events, negotiation_record
         )
         response = self.llm_clients["metrics"].complete(system, user)
         self._record_llm_call(turn, "metrics", response)
@@ -2143,7 +2695,7 @@ class Orchestrator:
     def _run_constitutional_referee_step(
         self, turn: int, proposed_metrics: dict, narrative: str, notepad: Optional[str] = None
     ) -> tuple[dict, str]:
-        """Step 5: Validate metrics against constitutional constraints (optional).
+        """World phase, referee sub-step: Validate metrics against constitutional constraints (optional).
 
         Args:
             turn: Current turn number
@@ -2369,7 +2921,7 @@ class Orchestrator:
         return metrics
 
     def _run_summarization_step(self, turn: int, current_narrative: str) -> str:
-        """Step 6: Update historical summary.
+        """World phase, summary sub-step: Update historical summary (the last artifact of a turn).
 
         Args:
             turn: Current turn number
@@ -2414,6 +2966,7 @@ def run_simulation(
     output_manager: Optional["OutputManager"] = None,
     start_turn: int = 1,
     progress_tracker: Optional["ProgressTracker"] = None,
+    start_phase: str = PHASE_EVENTS,
 ) -> list[TurnResult]:
     """Run a complete simulation.
 
@@ -2427,6 +2980,9 @@ def run_simulation(
         output_manager: Optional OutputManager for incremental writing
         start_turn: Turn number to start from (default: 1, for resume: N+1)
         progress_tracker: Optional ProgressTracker for progress display
+        start_phase: Phase the first turn starts from (default: "events").
+            Later turns always start from "events"; used to continue a turn
+            that was interrupted between phases.
 
     Returns:
         List of TurnResults
@@ -2441,14 +2997,16 @@ def run_simulation(
 
     try:
         for turn in range(start_turn, max_turns + 1):
-            result = orchestrator.run_turn(turn)
+            result = orchestrator.run_turn(
+                turn, from_phase=start_phase if turn == start_turn else PHASE_EVENTS
+            )
             results.append(result)
             scenario.turn_history.append(result)
 
             # Stop once the scenario's own finish line is crossed. Continuing
             # would spend money simulating a world whose answer is settled, and
             # invite the model to contradict it.
-            triggered = orchestrator.check_termination()
+            triggered = orchestrator.check_termination(turn)
             if triggered is not None:
                 detail = f" – {triggered.description}" if triggered.description else ""
                 print(f"\n■ Run ended at turn {turn}: {triggered.id}{detail}")

@@ -1,0 +1,59 @@
+name: "Negotiating a Frontier AI Agreement"
+description: "Negotiations between the United States, China and a group of middle powers on an international agreement about frontier AI. The talks can end in a signed agreement, in a breakdown or with nothing signed."
+start_date: "2027-01"
+# Required by the framework but never shown to the models: the prompt overrides
+# speak of sessions without a fixed length. Appears only in console output.
+time_scale: "1 month per turn"
+max_turns: 10
+
+actors:
+  - us-government
+  - china
+  - middle-powers
+
+negotiations:
+  enabled: true
+  rounds: 2
+  max_rounds: 2
+
+research_questions:
+  - id: rq_conditions
+    question: "Under what conditions do the United States, China and a group of middle powers sign a meaningful agreement limiting frontier AI development, and what does it contain?"
+    metrics: [signed_us, signed_china, signed_middle_powers, talks_open, agreement_strength, perceived_urgency]
+  - id: rq_stumbling_blocks
+    question: "Which parts of an agreement are easy to agree on, and which are the stumbling blocks?"
+    metrics: [agreement_strength]
+    notes: "Read the answer off the table of issues in each turn's 4-world-store.md, not only off the metrics."
+
+termination:
+  - id: agreement_signed
+    when: "signed_us >= 1 and signed_china >= 1 and signed_middle_powers >= 1"
+    description: "All three parties have signed the agreed text"
+  - id: talks_collapsed
+    when: "talks_open <= 0"
+    description: "The United States or China has left the talks for good"
+
+# The rules are the scenario's definitions of signing and agreeing; they stay put.
+rule_evolution:
+  freeze_until_turn: 10
+
+store:
+  issues:
+    scope: world
+    columns:
+      id:         {owner: system, type: text}
+      issue:      {owner: world, type: text, required: true}
+      status:     {owner: world, type: enum, values: [open, proposed, agreed, dropped], required: true}
+      text:       {owner: world, type: text}
+      objections: {owner: world, type: text}
+    initial:
+      - fields: {issue: "What is limited, and where the limit goes", status: open, text: "No text yet", objections: "None yet"}
+      - fields: {issue: "Checking that the parties comply", status: open, text: "No text yet", objections: "None yet"}
+      - fields: {issue: "What happens when a limit is reached or broken", status: open, text: "No text yet", objections: "None yet"}
+      - fields: {issue: "Reporting serious AI incidents", status: open, text: "No text yet", objections: "None yet"}
+      - fields: {issue: "Other states: who may join and what they get", status: open, text: "No text yet", objections: "None yet"}
+      - fields: {issue: "Duration, review and withdrawal", status: open, text: "No text yet", objections: "None yet"}
+
+llm:
+  max_tokens_by_task:
+    metrics: 7000   # the Game Master rewrites long table cells

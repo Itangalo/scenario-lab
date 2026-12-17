@@ -84,7 +84,7 @@ class GroupResolution:
 
     group_id: str
     chosen: Optional[str]
-    basis: str  # "forced" | "history" | "weighted" | "default" | "none"
+    basis: str  # "forced" | "history" | "weighted" | "default" | "none" | "suppressed" (set by the orchestrator)
     detail: str = ""
 
 

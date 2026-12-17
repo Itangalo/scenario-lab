@@ -1,0 +1,45 @@
+name: "AI Futures 2027–2029"
+description: "Eight actors – the US, China, the EU, India, the UAE and three frontier AI companies – navigate three years of fast AI progress, starting from the world as it looks in early 2027. No direction is built in: the scenario is run many times to see how the outcomes cluster and what separates the clusters. Draft for an AI Safety Connect demo."
+start_date: "2027-01"
+time_scale: "6 months per turn"
+max_turns: 6
+
+actors:
+  - us-government
+  - china
+  - eu
+  - india
+  - uae
+  - northlight
+  - vantage
+  - tianqiao
+
+research_questions:
+  - id: rq_pivotal_moments
+    question: "Which events and actor decisions most change how the rest of a run unfolds, and in which direction?"
+    metrics: [catastrophic_risk, international_coordination, us_china_tension, northlight_automation, vantage_automation, tianqiao_automation, northlight_capability, vantage_capability, tianqiao_capability]
+    events: [taiwan_strait_crisis, ai_market_correction, cheap_training_method, insider_disclosure, third_party_ai_incident, verification_breakthrough, us_election_party_change]
+  - id: rq_low_risk_paths
+    question: "Which events and actor decisions lead to outcomes with low risk of global catastrophe by the end of 2029?"
+    metrics: [catastrophic_risk, global_catastrophe, international_coordination, northlight_automation, vantage_automation, tianqiao_automation, open_weight_capability, us_china_tension]
+    events: [verification_breakthrough, independent_rnd_yardstick, un_panel_report, open_weight_misuse_attempt, taiwan_strait_crisis, global_catastrophe_strikes]
+
+event_groups:
+  - id: us_election_2028
+    members: [us_election_party_change, us_election_party_holds]
+    resolution: exactly_one
+    due_turns: [4]
+    default: us_election_party_change
+
+termination:
+  - id: global_catastrophe
+    when: "global_catastrophe >= 1"
+    description: "A global catastrophe has happened"
+
+emergent_events:
+  enabled: true
+  max_per_turn: 1
+  max_probability: 0.25
+
+rule_evolution:
+  freeze_until_turn: 2

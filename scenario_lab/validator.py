@@ -445,11 +445,12 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
                 )
 
         # Eligibility gates are evaluated by Python, so their identifiers must
-        # be metrics (events cannot be expressed), the expression must parse,
-        # and it must evaluate against the starting values.
+        # be metrics, regime flags or `turn` (events cannot be expressed), the
+        # expression must parse, and it must evaluate against the starting
+        # values in turn 1.
         if event.eligible:
             gate_metrics = extract_metric_references(event.eligible)
-            allowed_gate_names = valid_metric_ids | {"is_fast", "is_plateau", "is_rlvr_limited"}
+            allowed_gate_names = valid_metric_ids | {"is_fast", "is_plateau", "is_rlvr_limited", "turn"}
             for metric in gate_metrics:
                 if '_' in metric and metric not in allowed_gate_names:
                     errors.append(
@@ -459,7 +460,7 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
             try:
                 from .models import build_expression_env
 
-                eval_boolean_expression(event.eligible, build_expression_env(scenario))
+                eval_boolean_expression(event.eligible, build_expression_env(scenario, turn=1))
             except (NameError, ValueError, TypeError, SyntaxError, ZeroDivisionError) as exc:
                 errors.append(
                     f"Event '{event.id}' eligibility gate '{event.eligible}' could not be "
@@ -488,6 +489,30 @@ def validate_metric_references(scenario: Scenario) -> List[str]:
                 )
 
     return errors
+
+
+_TURN_EQUALS_RE = re.compile(r"\bturn\s*==\s*(\d+)\b")
+
+
+def validate_turn_gates(scenario: Scenario) -> List[str]:
+    """Warn when an eligibility gate pins `turn ==` a turn the run never reaches.
+
+    Such a clause can never be true, which usually means the gate was written
+    for a different max_turns. Only literal `turn == N` is checked.
+    """
+    warnings: List[str] = []
+    max_turns = scenario.config.max_turns
+    for event in scenario.events:
+        if not event.eligible:
+            continue
+        for match in _TURN_EQUALS_RE.finditer(event.eligible):
+            value = int(match.group(1))
+            if value < 1 or value > max_turns:
+                warnings.append(
+                    f"Event '{event.id}' eligibility gate names turn {value}, "
+                    f"outside 1..{max_turns}; that clause can never be true"
+                )
+    return warnings
 
 
 def is_formula_probability(prob_str: str, valid_metrics: Set[str]) -> bool:
@@ -915,6 +940,7 @@ def validate_termination(scenario: Scenario) -> Tuple[List[str], List[str]]:
 
     seen: set = set()
     context = {m.id: m.value for m in scenario.metrics.metrics.values()}
+    context["turn"] = 1
 
     for condition in conditions:
         if condition.id in seen:
@@ -1322,6 +1348,7 @@ def validate_scenario(scenario_path: Path) -> ValidationResult:
     # 6. Comprehensive Validation (New)
     warnings.extend(validate_event_fields(scenario_path))
     errors.extend(validate_metric_references(scenario))
+    warnings.extend(validate_turn_gates(scenario))
     event_probability_errors, event_probability_warnings = validate_event_probabilities(scenario)
     errors.extend(event_probability_errors)
     warnings.extend(event_probability_warnings)
@@ -1347,5 +1374,271 @@ def validate_scenario(scenario_path: Path) -> ValidationResult:
     store_errors, store_warnings = validate_store(scenario)
     errors.extend(store_errors)
     warnings.extend(store_warnings)
+    info_errors, info_warnings = validate_store_info_files(scenario, scenario_path)
+    errors.extend(info_errors)
+    warnings.extend(info_warnings)
+    nego_errors, nego_warnings = validate_negotiations(scenario)
+    errors.extend(nego_errors)
+    warnings.extend(nego_warnings)
+    anchor_errors, anchor_warnings = validate_market_anchors(scenario)
+    errors.extend(anchor_errors)
+    warnings.extend(anchor_warnings)
+    warnings.extend(validate_markdown_structure(scenario_path))
 
     return ValidationResult(errors, warnings)
+
+
+def _scenario_dir(scenario_path: Path) -> Path:
+    """The scenario directory for a scenario path, yaml file, or variant.
+
+    `validate` accepts all three spellings, but resource files resolve
+    against the directory holding `metrics.md` -- never against the variants/
+    folder a variant yaml happens to sit in.
+    """
+    scenario_dir = scenario_path if scenario_path.is_dir() else scenario_path.parent
+    while not (scenario_dir / "metrics.md").exists() and scenario_dir != scenario_dir.parent:
+        scenario_dir = scenario_dir.parent
+    return scenario_dir
+
+
+def validate_markdown_structure(scenario_path: Path) -> List[str]:
+    """Warn about sub-H2 headers in files the loader segments by H2.
+
+    `metrics.md` and `events.md` are split into records at `##` headings; a
+    `###` heading inside a record is not structure the parser sees -- it is
+    folded into the surrounding prose and rendered to prompts as-is. That is
+    sometimes deliberate emphasis, but usually an author expecting sections,
+    so it warns rather than errors. One H1 title plus H2 sections is the
+    standard; anything deeper is prose formatting, not structure.
+    """
+    scenario_dir = _scenario_dir(scenario_path)
+
+    warnings: List[str] = []
+    for filename in ("metrics.md", "events.md"):
+        path = scenario_dir / filename
+        if not path.is_file():
+            continue
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            continue
+        deep = sorted({line.strip() for line in lines if line.strip().startswith("###")})
+        if deep:
+            shown = ", ".join(repr(h) for h in deep[:3])
+            more = f" (+{len(deep) - 3} more)" if len(deep) > 3 else ""
+            warnings.append(
+                f"{filename}: {len(deep)} sub-H2 heading(s) ({shown}{more}) are "
+                "folded into surrounding prose, not parsed as structure"
+            )
+    return warnings
+
+
+def validate_market_anchors(scenario: Scenario) -> Tuple[List[str], List[str]]:
+    """Check the optional market anchors on events (Metaculus, Manifold, Polymarket).
+
+    An anchor is a silent property for scenario builders: a question URL, a
+    retrieval date and the figure at that date. It is a snapshot, never a live
+    fetch, and never rendered into a prompt. A mistyped URL or a figure no
+    parser can read silently breaks the update skill's re-check, so malformed
+    anchors are errors, not warnings. An event without an anchor is fine --
+    most events have no matching market question.
+    """
+    from .market_sources import check_url
+
+    errors: List[str] = []
+    warnings: List[str] = []
+    for event in scenario.events:
+        url = event.market_url.strip()
+        retrieved = event.market_retrieved.strip()
+        figure = event.market_probability.strip()
+        if not url and not retrieved and not figure:
+            continue
+        if not url:
+            errors.append(
+                f"Event '{event.id}' has market data but no market question URL"
+            )
+            continue
+        problem = check_url(url)
+        if problem:
+            errors.append(f"Event '{event.id}': {problem}")
+        if not retrieved:
+            errors.append(f"Event '{event.id}' has a market URL but no retrieval date")
+        else:
+            try:
+                datetime.strptime(retrieved, "%Y-%m-%d")
+            except ValueError:
+                errors.append(
+                    f"Event '{event.id}' retrieval date '{retrieved}' is not YYYY-MM-DD"
+                )
+        if not figure:
+            warnings.append(
+                f"Event '{event.id}' has a market URL but no figure: "
+                "record one (e.g. '34%') so updates can compare against it"
+            )
+        else:
+            try:
+                value = float(figure.rstrip("%").strip())
+            except ValueError:
+                errors.append(
+                    f"Event '{event.id}' market probability '{figure}' does not parse"
+                )
+            else:
+                if not 0 <= value <= 100:
+                    errors.append(
+                        f"Event '{event.id}' market probability '{figure}' "
+                        "is outside 0-100%"
+                    )
+    return errors, warnings
+
+
+def validate_negotiations(scenario: Scenario) -> Tuple[List[str], List[str]]:
+    """Check the optional negotiations block against the actor list.
+
+    Rounds multiply the actors phase's LLM calls (one per participant per
+    round, plus the action write-up), so enabling them warns about cost even
+    when everything is well-formed. A custom actor template that predates
+    negotiations silently drops every inbox -- Jinja renders the unknown
+    variable as empty text -- which is warned about, not errored: the run
+    still works, the notes just never arrive.
+    """
+    errors: List[str] = []
+    warnings: List[str] = []
+    cfg = scenario.config.negotiations
+    if not cfg.enabled:
+        unknown_on = [
+            key
+            for key in ("contacts", "actor_rounds")
+            if getattr(cfg, key)
+        ]
+        if unknown_on or cfg.rounds != 1 or cfg.max_rounds != 1:
+            warnings.append(
+                "negotiations declares rounds/contacts while disabled: "
+                "nothing runs until 'enabled: true'."
+            )
+        return errors, warnings
+
+    actors = set(scenario.config.actor_ids)
+    if not isinstance(cfg.rounds, int) or cfg.rounds < 1:
+        errors.append("negotiations 'rounds' must be an integer of at least 1")
+    if not isinstance(cfg.max_rounds, int) or cfg.max_rounds < 1:
+        errors.append("negotiations 'max_rounds' must be an integer of at least 1")
+    elif isinstance(cfg.rounds, int) and cfg.max_rounds < cfg.rounds:
+        errors.append("negotiations 'max_rounds' must cover 'rounds'")
+    for sender, reachable in cfg.contacts.items():
+        if sender not in actors:
+            errors.append(f"negotiations contacts names unknown actor '{sender}'")
+        for other in reachable:
+            if other not in actors:
+                errors.append(
+                    f"negotiations contacts for '{sender}' names unknown actor '{other}'"
+                )
+            elif other == sender:
+                warnings.append(
+                    f"negotiations contacts for '{sender}' includes itself: "
+                    "self-sends are rejected at delivery"
+                )
+    for actor_id, actor_rounds in cfg.actor_rounds.items():
+        if actor_id not in actors:
+            errors.append(f"negotiations actor_rounds names unknown actor '{actor_id}'")
+        elif not isinstance(actor_rounds, int) or actor_rounds < 0:
+            errors.append(
+                f"negotiations actor_rounds for '{actor_id}' must be an integer of 0 or more"
+            )
+    if isinstance(cfg.rounds, int) and isinstance(cfg.max_rounds, int):
+        # The loop runs up to max(rounds, max_rounds) on non-silent turns, so
+        # headline the worst case, not the planned rounds.
+        worst_rounds = max(cfg.rounds, cfg.max_rounds, 1)
+        calls = len(actors) * worst_rounds
+        warnings.append(
+            f"negotiations enabled: roughly {calls} extra LLM calls per turn "
+            f"({len(actors)} actors x up to {worst_rounds} round(s): "
+            f"{cfg.rounds} planned, {cfg.max_rounds} max), "
+            "plus the action write-up. Expect multiplied time and cost."
+        )
+    actor_template = scenario.custom_user_prompts.get("actor", "")
+    if actor_template:
+        for variable in ("negotiation_messages", "negotiation_instructions", "negotiation_outbox"):
+            if variable not in actor_template:
+                warnings.append(
+                    "negotiations enabled but the custom user-prompts/actor.md "
+                    f"never renders '{variable}': "
+                    + (
+                        "inboxes will be silently empty. "
+                        if variable == "negotiation_messages"
+                        else "message rounds will carry the action write-up "
+                        "format instead of the messages format. "
+                        if variable == "negotiation_instructions"
+                        else "actors cannot tell an ignored note from one "
+                        "that never arrived. "
+                    )
+                    + "Add the block from the default template."
+                )
+        if "negotiation_round" not in actor_template:
+            warnings.append(
+                "negotiations enabled but the custom user-prompts/actor.md "
+                "never branches on 'negotiation_round': rendering the "
+                "variables without the branch still sends the action "
+                "write-up format in message rounds. Add the block from the "
+                "default template."
+            )
+    for key in ("actor", *(f"actor_{actor_id}" for actor_id in actors)):
+        system_template = scenario.custom_system_prompts.get(key, "")
+        if system_template and "negotiation_round" not in system_template:
+            warnings.append(
+                f"negotiations enabled but the custom system-prompts/{key}.md "
+                "never branches on 'negotiation_round': message rounds will "
+                "carry the action write-up tasks. Add the block from the "
+                "default template."
+            )
+    metrics_template = scenario.custom_user_prompts.get("metrics_update", "")
+    if metrics_template and "negotiation_record" not in metrics_template:
+        warnings.append(
+            "negotiations enabled but the custom user-prompts/metrics-update.md "
+            "never renders 'negotiation_record': the Game Master will judge "
+            "actions without seeing the private agreements behind them. Add "
+            "the block from the default template."
+        )
+    return errors, warnings
+
+
+def validate_store_info_files(scenario: Scenario, scenario_path: Path) -> Tuple[List[str], List[str]]:
+    """Check each table's ``info_file`` resolves inside the scenario directory.
+
+    Existence is an error (a dangling pointer breaks the custody split: the
+    prose the prompt was meant to render is silently absent). A file with no
+    H2 sections is a warning (readable, but no per-record slice exists to
+    render, so turn prompts cannot address a single record).
+    """
+    from .store import read_info_sections, resolve_info_path
+
+    errors: List[str] = []
+    warnings: List[str] = []
+    scenario_dir = _scenario_dir(scenario_path)
+    for name, table in scenario.config.store.tables.items():
+        if not table.info_file:
+            continue
+        try:
+            target = resolve_info_path(scenario_dir, table.info_file)
+        except ValueError as err:
+            errors.append(f"store table '{name}': {err}")
+            continue
+        if not target.is_file():
+            errors.append(
+                f"store table '{name}': info_file '{table.info_file}' not found "
+                f"in scenario directory"
+            )
+            continue
+        try:
+            sections = read_info_sections(target)
+        except OSError as err:
+            errors.append(
+                f"store table '{name}': cannot read info_file "
+                f"'{table.info_file}': {err}"
+            )
+            continue
+        if not sections:
+            warnings.append(
+                f"store table '{name}': info_file '{table.info_file}' has no "
+                f"'## ' sections, so no per-record slice can be rendered"
+            )
+    return errors, warnings

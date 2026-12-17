@@ -29,7 +29,7 @@ from .model_audit import (
 from .models import LLMConfig
 from .loader import parse_route
 from .orchestrator import run_simulation
-from .output import OutputManager, is_run_dirname
+from .output import OutputManager, is_run_dirname, iter_run_dirs
 from .validator import validate_scenario
 
 
@@ -256,6 +256,68 @@ def resolve_initial_state_files(directory: Path, job_count: int) -> list[Path]:
     return state_files[:job_count]
 
 
+FORCE_EVENT_HELP = (
+    "Force EVENT_ID to fire in turn TURN, whatever its condition, eligibility "
+    "gate, probability or one-shot status (format EVENT_ID@TURN, repeatable)"
+)
+SUPPRESS_EVENT_HELP = (
+    "Keep EVENT_ID from firing in turn TURN (format EVENT_ID@TURN, repeatable)"
+)
+
+
+def add_event_override_arguments(parser: argparse.ArgumentParser) -> None:
+    """Add --force-event / --suppress-event (EVENT_ID@TURN) to a run-style parser."""
+    parser.add_argument(
+        "--force-event", action="append", default=None, metavar="EVENT_ID@TURN",
+        help=FORCE_EVENT_HELP,
+    )
+    parser.add_argument(
+        "--suppress-event", action="append", default=None, metavar="EVENT_ID@TURN",
+        help=SUPPRESS_EVENT_HELP,
+    )
+
+
+def print_override_errors(message: str) -> None:
+    """Print a (possibly multi-line) event-override validation error."""
+    print("❌ Error: invalid --force-event/--suppress-event:")
+    for line in message.splitlines():
+        print(f"  - {line}")
+
+
+def resolve_run_event_overrides(args: argparse.Namespace, scenario):
+    """Parse and validate run/batch-run event overrides against a loaded scenario.
+
+    Turns must be named (EVENT_ID@TURN) and lie in 1..the run's turn count.
+    Raises ValueError; returns None when no overrides were given.
+    """
+    from .event_forcing import build_event_overrides
+
+    last_turn = getattr(args, "turns", None) or scenario.config.max_turns
+    return build_event_overrides(
+        getattr(args, "force_event", None),
+        getattr(args, "suppress_event", None),
+        scenario,
+        first_turn=1,
+        last_turn=last_turn,
+    )
+
+
+def validate_batch_event_overrides(targets: list[Path], args: argparse.Namespace) -> bool:
+    """Check batch-run event overrides against every distinct target, up front."""
+    if not getattr(args, "force_event", None) and not getattr(args, "suppress_event", None):
+        return True
+    for target in dict.fromkeys(targets):
+        try:
+            scenario = load_scenario(target)
+            apply_config_overrides(scenario, args.override)
+            resolve_run_event_overrides(args, scenario)
+        except (FileNotFoundError, ValueError) as e:
+            print(f"Target: {target}")
+            print_override_errors(str(e))
+            return False
+    return True
+
+
 def build_batch_run_command(
     target: Path,
     args: argparse.Namespace,
@@ -288,8 +350,17 @@ def build_batch_run_command(
     if getattr(args, "log_llm_io", False):
         command.append("--log-llm-io")
 
+    if getattr(args, "output_subdir", None):
+        command.extend(["--output-subdir", args.output_subdir])
+
     for override in args.override or []:
         command.extend(["--override", override])
+
+    for spec in getattr(args, "force_event", None) or []:
+        command.extend(["--force-event", spec])
+
+    for spec in getattr(args, "suppress_event", None) or []:
+        command.extend(["--suppress-event", spec])
 
     if initial_state is not None:
         command.extend(["--initial-state", str(initial_state)])
@@ -363,7 +434,11 @@ def resolve_integrity_targets(target: Path, max_runs: Optional[int] = None) -> l
     if not target.exists():
         raise ValueError(f"Target does not exist: {target}")
 
-    if target.is_dir() and is_run_dirname(target.name) and target.parent.name == "runs":
+    if (
+        target.is_dir()
+        and is_run_dirname(target.name)
+        and (target / "config.json").is_file()
+    ):
         return [target]
 
     runs_dir = target
@@ -371,11 +446,11 @@ def resolve_integrity_targets(target: Path, max_runs: Optional[int] = None) -> l
         runs_dir = target / "runs"
 
     if runs_dir.is_dir():
-        run_dirs = sorted(
-            path for path in runs_dir.iterdir() if path.is_dir() and is_run_dirname(path.name)
+        run_dirs = iter_run_dirs(
+            runs_dir, order="recent" if max_runs is not None else "name"
         )
         if max_runs is not None:
-            run_dirs = run_dirs[-max_runs:]
+            run_dirs = sorted(run_dirs[:max_runs])
         if run_dirs:
             return run_dirs
 
@@ -497,23 +572,25 @@ def collect_batch_resume_runs(targets: list[Path]) -> list[Path]:
         if not target.exists():
             raise ValueError(f"Target does not exist: {target}")
 
-        if target.is_dir() and target.parent.name == "runs" and is_run_dirname(target.name):
+        if (
+            target.is_dir()
+            and is_run_dirname(target.name)
+            and (target / "config.json").is_file()
+        ):
             collected.append(target)
             continue
 
         if target.is_dir() and target.name == "runs":
-            run_dirs = sorted(
-                path for path in target.iterdir() if path.is_dir() and is_run_dirname(path.name)
+            collected.extend(
+                run_dir for run_dir in iter_run_dirs(target) if is_incomplete_run(run_dir)
             )
-            collected.extend(run_dir for run_dir in run_dirs if is_incomplete_run(run_dir))
             continue
 
         if target.is_dir() and (target / "runs").is_dir():
             runs_dir = target / "runs"
-            run_dirs = sorted(
-                path for path in runs_dir.iterdir() if path.is_dir() and is_run_dirname(path.name)
+            collected.extend(
+                run_dir for run_dir in iter_run_dirs(runs_dir) if is_incomplete_run(run_dir)
             )
-            collected.extend(run_dir for run_dir in run_dirs if is_incomplete_run(run_dir))
             continue
 
         raise ValueError(f"Unsupported batch-resume target: {target}")
@@ -973,6 +1050,13 @@ def main():
         action="store_true",
         help="Write per-call LLM prompt/response transcripts to turn-XX/llm-io/",
     )
+    run_parser.add_argument(
+        "--output-subdir",
+        type=str,
+        default=None,
+        help="Named subfolder under runs/ for this run (e.g. a batch arm)",
+    )
+    add_event_override_arguments(run_parser)
 
     # Batch run command
     batch_run_parser = subparsers.add_parser(
@@ -1041,6 +1125,13 @@ def main():
         action="store_true",
         help="Forward --log-llm-io to every job",
     )
+    batch_run_parser.add_argument(
+        "--output-subdir",
+        type=str,
+        default=None,
+        help="Named subfolder under runs/ shared by every job in the batch",
+    )
+    add_event_override_arguments(batch_run_parser)
 
     # Batch resume command
     batch_resume_parser = subparsers.add_parser(
@@ -1103,7 +1194,7 @@ def main():
     resume_parser.add_argument("--turns", type=int, default=None, help="Total turns to run")
     resume_parser.add_argument("--model", type=str, default=None, help="Override all LLM models")
     resume_parser.add_argument("--override", action="append", help="Override config (e.g., 'llm.temperature=0.5')")
-    resume_parser.add_argument("--from-turn", type=int, default=None, help="Resume from specific turn")
+    resume_parser.add_argument("--from-turn", type=int, default=None, help="Resume after a specific turn (names the last complete turn; a turn interrupted between phases continues mid-turn automatically)")
     resume_parser.add_argument(
         "--no-progress", action="store_true", help="Disable progress display"
     )
@@ -1117,6 +1208,18 @@ def main():
     branch_parser = subparsers.add_parser("branch", help="Create a branch from an existing run")
     branch_parser.add_argument("run_dir", type=Path, help="Path to parent run directory")
     branch_parser.add_argument("--from-turn", type=int, required=True, help="Turn number to branch from")
+    branch_parser.add_argument(
+        "--from-phase",
+        choices=["events", "actors"],
+        default=None,
+        help=(
+            "Branch inside --from-turn, after this phase: the child keeps that "
+            "turn's artifacts up to and including the phase and reruns the rest "
+            "(e.g. --from-turn 5 --from-phase events keeps turn 5's events and "
+            "redoes actors and world). Without it the branch point is the end "
+            "of --from-turn."
+        ),
+    )
     branch_parser.add_argument("--turns", type=int, default=None, help="Total turns to run from branch point")
     branch_parser.add_argument("--modify-metric", action="append", help="Modify metric: 'metric_id=value'")
     branch_parser.add_argument("--modify-narrative", type=str, help="Replace narrative text")
@@ -1132,13 +1235,19 @@ def main():
         "--force-event",
         action="append",
         default=None,
-        help="Force an event to trigger on the first executed turn (repeatable)",
+        metavar="EVENT_ID[@TURN]",
+        help=(
+            FORCE_EVENT_HELP + "; a bare EVENT_ID means the first turn the branch executes"
+        ),
     )
     branch_parser.add_argument(
         "--suppress-event",
         action="append",
         default=None,
-        help="Suppress an event on the first executed turn (repeatable)",
+        metavar="EVENT_ID[@TURN]",
+        help=(
+            SUPPRESS_EVENT_HELP + "; a bare EVENT_ID means the first turn the branch executes"
+        ),
     )
     branch_parser.add_argument(
         "--log-llm-io",
@@ -1248,6 +1357,18 @@ def main():
         action="store_true",
         help="Write per-call LLM prompt/response transcripts to turn-XX/llm-io/",
     )
+    live_menu_parser.add_argument(
+        "--llm-actors",
+        type=str,
+        default=None,
+        help="Comma-separated actors the model plays (no menu, no team), e.g. 'industry,media'",
+    )
+    live_menu_parser.add_argument(
+        "--output-subdir",
+        type=str,
+        default=None,
+        help="Subfolder under runs/ for a new live game (batches stay apart)",
+    )
 
     # Live-resolve command (live workshop games)
     live_resolve_parser = subparsers.add_parser(
@@ -1274,6 +1395,18 @@ def main():
         "--log-llm-io",
         action="store_true",
         help="Write per-call LLM prompt/response transcripts to turn-XX/llm-io/",
+    )
+    live_resolve_parser.add_argument(
+        "--llm-actors",
+        type=str,
+        default=None,
+        help="Comma-separated actors the model plays (defaults to the menu.json record)",
+    )
+    live_resolve_parser.add_argument(
+        "--override",
+        action="append",
+        default=None,
+        help="Override config (e.g. 'output_language=German'); applied on top of the menu.json record and carried into later turns",
     )
 
     # Live launcher command (guided start/resume for workshop games)
@@ -1349,6 +1482,38 @@ def main():
         action="store_true",
         help="Write per-call LLM prompt/response transcripts to turn-XX/llm-io/",
     )
+    live_parser.add_argument(
+        "--llm-actors",
+        type=str,
+        default=None,
+        help="Comma-separated actors the model plays (no menu, no team)",
+    )
+    live_parser.add_argument(
+        "--output-subdir",
+        type=str,
+        default=None,
+        help="Subfolder under runs/ for a new live game (batches stay apart)",
+    )
+
+    # Market-check command (Game Master turn-1 pricing vs market snapshots)
+    market_check_parser = subparsers.add_parser(
+        "market-check",
+        help="Compare turn-1 evaluated event probabilities with market snapshots",
+    )
+    market_check_parser.add_argument("run_dir", type=Path, help="Path to run directory")
+    market_check_parser.add_argument("--json", action="store_true", help="Print JSON instead of text report")
+
+    # Market-fetch command (current market figures, for snapshotting anchors)
+    market_fetch_parser = subparsers.add_parser(
+        "market-fetch",
+        help="Fetch current Manifold/Polymarket figures for question URLs, or for a scenario's anchored events",
+    )
+    market_fetch_parser.add_argument(
+        "targets",
+        nargs="+",
+        help="Question URL(s), or one scenario directory to re-check its anchored events (read-only)",
+    )
+    market_fetch_parser.add_argument("--json", action="store_true", help="Print JSON instead of text")
 
     # Costs command
     costs_parser = subparsers.add_parser("costs", help="Display cost report for a run")
@@ -1471,6 +1636,12 @@ def main():
     )
     calibrate_parser.add_argument("scenario", type=Path, help="Path to scenario directory")
     calibrate_parser.add_argument("--max-runs", type=int, default=None, help="Analyze most recent N runs")
+    calibrate_parser.add_argument(
+        "--filter",
+        action="append",
+        default=None,
+        help="Restrict to runs matching KEY=VALUE cohort metadata (repeatable, e.g. subdir=arm-fast)",
+    )
     calibrate_parser.add_argument("--json", action="store_true", help="Print JSON instead of text report")
     calibrate_parser.add_argument("--output", type=Path, default=None, help="Write report to file")
 
@@ -1645,6 +1816,9 @@ def main():
             print("No batch targets resolved.")
             return 1
 
+        if not validate_batch_event_overrides(targets, args):
+            return 1
+
         batch_id = datetime.now().strftime("%Y%m%d-%H%M%S")
         worker_count = min(args.max_concurrency, len(targets))
         print(f"Launching batch: {len(targets)} run(s)")
@@ -1747,8 +1921,8 @@ def main():
             scenario_dir = target
             runs_dir = scenario_dir / "runs"
             candidates = [
-                d for d in sorted(runs_dir.iterdir())
-                if d.is_dir() and is_run_dirname(d.name) and _is_baseline_completed(d)
+                d for d in iter_run_dirs(runs_dir)
+                if _is_baseline_completed(d)
             ] if runs_dir.is_dir() else []
             if not candidates and not args.report_only:
                 print(f"❌ No completed baseline run found in {runs_dir}")
@@ -1889,6 +2063,78 @@ def main():
             for warning in result.warnings:
                 print(f"  - {warning}")
         return
+
+    if args.command == "market-fetch":
+        from .market_sources import MarketError, fetch_quote, format_quote
+
+        urls: list[tuple[str, Optional[object]]] = []
+        for target in args.targets:
+            if target.startswith(("http://", "https://")):
+                urls.append((target, None))
+                continue
+            scenario_path = Path(target)
+            if not scenario_path.exists():
+                print(f"❌ Not a URL or an existing scenario: {target}")
+                return 1
+            scenario = load_scenario(scenario_path)
+            anchored = [e for e in scenario.events if e.market_url]
+            if not anchored:
+                print(f"No anchored events in {target}")
+            urls.extend((e.market_url, e) for e in anchored)
+
+        results = []
+        failed = False
+        for url, event in urls:
+            try:
+                quote = fetch_quote(url)
+            except MarketError as exc:
+                failed = True
+                results.append({"url": url, "event": getattr(event, "id", None), "error": str(exc)})
+                continue
+            entry = {
+                "url": url,
+                "event": getattr(event, "id", None),
+                "source": quote.source,
+                "title": quote.title,
+                "probability": quote.probability,
+                "figure": quote.figure,
+                "retrieved": quote.retrieved,
+                "closes": quote.closes,
+            }
+            if event is not None:
+                entry["snapshot"] = event.market_probability
+                entry["snapshot_retrieved"] = event.market_retrieved
+            results.append(entry)
+
+        if args.json:
+            print(json.dumps(results, indent=2, ensure_ascii=False))
+        else:
+            for entry in results:
+                label = f"[{entry['event']}] " if entry["event"] else ""
+                if "error" in entry:
+                    print(f"- {label}{entry['error']}")
+                    continue
+                print(f"- {label}{entry['title']}")
+                print(f"    now {entry['figure']} ({entry['retrieved']}, {entry['source']}"
+                      + (f", closes {entry['closes']}" if entry["closes"] else "") + ")")
+                if "snapshot" in entry:
+                    print(f"    snapshot {entry['snapshot'] or 'none'} ({entry['snapshot_retrieved'] or 'undated'})")
+                else:
+                    print(f"    **Market:** {entry['url']}")
+                    print(f"    **Retrieved:** {entry['retrieved']}")
+                    print(f"    **Market probability:** {entry['figure']}")
+            print("\nRead-only: paste figures into events.md yourself (or via an approved update).")
+        return 1 if failed else 0
+
+    if args.command == "market-check":
+        from .market_check import format_market_check, market_check
+
+        report = market_check(args.run_dir)
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(format_market_check(report))
+        return 0
 
     if args.command == "costs":
         costs_file = args.run_dir / "costs.json"
@@ -2395,12 +2641,14 @@ def main():
 
     if args.command == "calibrate":
         from .calibration import analyze_runs, format_analysis_report
+        from .cohorts import parse_filter
 
         scenario_dir = args.scenario if args.scenario.is_dir() else args.scenario.parent
         print(f"Analyzing runs for: {scenario_dir}")
 
         try:
-            analysis = analyze_runs(scenario_dir, max_runs=args.max_runs)
+            filters = [parse_filter(spec) for spec in (args.filter or [])]
+            analysis = analyze_runs(scenario_dir, max_runs=args.max_runs, filters=filters or None)
         except Exception as e:
             print(f"❌ Calibration analysis failed: {e}")
             return
@@ -2440,7 +2688,14 @@ def main():
         return
 
     if args.command == "resume":
-        from .resume import load_run_state, detect_last_turn, validate_run_directory
+        from .resume import (
+            detect_last_phase,
+            detect_last_turn,
+            load_initial_scenario,
+            load_run_state,
+            next_phase,
+            validate_run_directory,
+        )
 
         print(f"Resuming run: {args.run_dir}")
 
@@ -2453,15 +2708,33 @@ def main():
             return 1
 
         # Determine resume point
-        from_turn = args.from_turn or detect_last_turn(args.run_dir)
-        if from_turn == 0:
+        from_turn = (
+            args.from_turn
+            if args.from_turn is not None
+            else detect_last_turn(args.run_dir)
+        )
+        # A turn interrupted between phases keeps its completed phases on
+        # disk; continue it mid-turn instead of replaying it. ("world" here
+        # cannot happen: detect_last_turn would have counted the turn.)
+        start_phase = "events"
+        partial = detect_last_phase(args.run_dir, from_turn + 1)
+        if partial in ("events", "actors"):
+            start_phase = next_phase(partial)
+        if from_turn == 0 and partial is None:
             print("❌ No completed turns found")
             return 1
         print(f"  Resuming from turn {from_turn}")
 
         # Load state
-        scenario, loaded_turn = load_run_state(args.run_dir, from_turn)
-        print(f"  ✓ Loaded scenario state from turn {loaded_turn}")
+        if from_turn == 0:
+            scenario = load_initial_scenario(args.run_dir)
+            loaded_turn = 0
+            print("  ✓ Loaded initial scenario state (first turn interrupted)")
+        else:
+            scenario, loaded_turn = load_run_state(args.run_dir, from_turn)
+            print(f"  ✓ Loaded scenario state from turn {loaded_turn}")
+        if start_phase != "events":
+            print(f"  → Continuing turn {from_turn + 1} from the {start_phase} phase")
 
         # Restore the dice RNG seed from config.json so rolls stay reproducible.
         # Legacy runs without a seed get a fresh one written back to config.json.
@@ -2487,6 +2760,20 @@ def main():
 
         if getattr(args, "log_llm_io", False):
             scenario.config.logging.llm_io = True
+
+        # Honour the forced/suppressed events the run was started with. Turns
+        # already executed are unaffected; an interrupted turn whose events
+        # phase finished keeps the events it recorded.
+        from .models import EventOverrides
+
+        recorded_overrides = EventOverrides.from_dict(
+            run_config.get("event_overrides") if isinstance(run_config, dict) else None
+        )
+        if recorded_overrides is not None:
+            from .event_forcing import describe_overrides
+
+            scenario.config.event_overrides = recorded_overrides
+            print(f"  Event overrides (recorded): {describe_overrides(recorded_overrides)}")
 
         # Apply overrides (reuse existing logic from run command)
         if args.override:
@@ -2543,19 +2830,31 @@ def main():
             apply_model_override(scenario.config.llm, args.model)
             print(f"  → Overrode all models to: {args.model}")
 
-        # Setup OutputManager for existing directory
-        scenario_dir = args.run_dir.parent.parent
+        # Setup OutputManager for existing directory. The run may sit in an
+        # output subfolder (runs/<sub>/run-*); resolve the scenario dir from
+        # the run itself rather than assuming a fixed depth.
+        from .resume import get_scenario_path_from_run
+
+        try:
+            scenario_dir = get_scenario_path_from_run(args.run_dir)
+        except ValueError:
+            scenario_dir = args.run_dir.parent.parent
         output_manager = OutputManager(scenario, scenario_dir)
         output_manager.run_dir = args.run_dir  # Use existing directory
 
         num_turns = args.turns or scenario.config.max_turns
         start_turn = loaded_turn + 1
+        if start_turn > num_turns and start_phase != "events":
+            # The interrupted turn lies beyond the requested range, but it is
+            # still unfinished business: complete its remaining phases first.
+            num_turns = start_turn
 
         # Update summary.json resume metadata
         summary_path = args.run_dir / "summary.json"
         summary = json.loads(summary_path.read_text())
         summary["resumed_at"] = datetime.now().isoformat()
         summary["resumed_from_turn"] = loaded_turn
+        summary["resumed_from_phase"] = start_phase
         if start_turn <= num_turns:
             summary["status"] = "running"
         summary_path.write_text(json.dumps(summary, indent=2, ensure_ascii=False))
@@ -2589,7 +2888,8 @@ def main():
             llm_client=None,
             num_turns=num_turns,
             output_manager=output_manager,
-            start_turn=start_turn
+            start_turn=start_turn,
+            start_phase=start_phase,
         )
 
         # Finalize
@@ -2681,12 +2981,31 @@ def main():
             load_run_state,
             create_branch,
             get_scenario_path_from_run,
+            load_initial_scenario,
+            next_phase,
             persist_scenario_state_at_turn,
             sync_summary_turn_state,
         )
 
         print(f"Creating branch from: {args.run_dir}")
-        print(f"  Branch point: Turn {args.from_turn}")
+        from_phase = getattr(args, "from_phase", None)
+        if from_phase:
+            print(f"  Branch point: Turn {args.from_turn}, after the {from_phase} phase")
+            if args.force_event or args.suppress_event:
+                print(
+                    "❌ Error: --force-event/--suppress-event shape the events "
+                    "phase, which a --from-phase branch keeps from the parent. "
+                    "Branch at the end of the previous turn instead."
+                )
+                return 1
+            if args.from_turn == 1 and (args.modify_metric or args.modify_narrative):
+                print(
+                    "❌ Error: --modify-metric/--modify-narrative edit the state "
+                    "at the end of the previous turn, and turn 1 has none."
+                )
+                return 1
+        else:
+            print(f"  Branch point: Turn {args.from_turn}")
 
         # Parse state modifications
         state_mods = {}
@@ -2743,7 +3062,8 @@ def main():
                 args.from_turn,
                 output_base,
                 state_modifications=state_mods if state_mods else None,
-                config_overrides=config_overrides if config_overrides else None
+                config_overrides=config_overrides if config_overrides else None,
+                from_phase=from_phase,
             )
             print(f"  ✓ Created branch: {new_run_dir.name}")
         except Exception as e:
@@ -2752,12 +3072,26 @@ def main():
 
         # Load branched state
         try:
-            scenario, loaded_turn = load_run_state(
-                new_run_dir,
-                from_turn=args.from_turn,
-                state_modifications=state_mods if state_mods else None
-            )
-            print(f"  ✓ Loaded scenario state from turn {loaded_turn}")
+            # A mid-turn branch loads the state at the end of the previous
+            # turn (the starting world of the branch turn); the kept phases
+            # are reloaded from the turn's artifacts when the turn continues.
+            state_turn = args.from_turn - 1 if from_phase else args.from_turn
+            if state_turn == 0:
+                scenario, loaded_turn = load_initial_scenario(new_run_dir), 0
+                print("  ✓ Loaded initial scenario state (branching inside turn 1)")
+            else:
+                scenario, loaded_turn = load_run_state(
+                    new_run_dir,
+                    from_turn=state_turn,
+                    state_modifications=state_mods if state_mods else None
+                )
+                print(f"  ✓ Loaded scenario state from turn {loaded_turn}")
+            if from_phase and state_mods:
+                print(
+                    "  Note: state modifications apply to the world before the "
+                    f"branch turn; the kept {from_phase} phase was computed "
+                    "from the parent's unmodified state."
+                )
         except Exception as e:
             print(f"❌ Error loading branched state: {e}")
             return
@@ -2846,39 +3180,32 @@ def main():
             scenario.config.logging.llm_io = True
             new_config.setdefault("logging", {})["llm_io"] = True
 
-        # Event forcing/suppression for the first executed turn.
+        # Event forcing/suppression. A bare EVENT_ID means the first turn the
+        # branch executes (the original meaning); EVENT_ID@TURN names any
+        # turn the branch runs. The parent's recorded overrides are not
+        # inherited: its turns are already on disk, and the child's config
+        # should say only what the child was asked to do.
         first_turn = loaded_turn + 1
-        force_events = list(args.force_event or [])
-        suppress_events = list(args.suppress_event or [])
-        if force_events or suppress_events:
-            from .models import EventOverrides
+        new_config.pop("event_overrides", None)
+        if args.force_event or args.suppress_event:
+            from .event_forcing import build_event_overrides, describe_overrides
 
-            valid_ids = {event.id for event in scenario.events}
-            unknown = sorted(
-                {eid for eid in force_events + suppress_events if eid not in valid_ids}
-            )
-            if unknown:
-                print(
-                    "❌ Error: unknown event id(s) for --force-event/--suppress-event: "
-                    + ", ".join(unknown)
+            try:
+                branch_overrides = build_event_overrides(
+                    args.force_event,
+                    args.suppress_event,
+                    scenario,
+                    first_turn=first_turn,
+                    last_turn=max(args.turns or scenario.config.max_turns, first_turn),
+                    default_turn=first_turn,
                 )
-                print(f"  Known events: {', '.join(sorted(valid_ids))}")
+            except ValueError as e:
+                print_override_errors(str(e))
                 return 1
 
-            scenario.config.event_overrides = EventOverrides(
-                turn=first_turn,
-                force=force_events,
-                suppress=suppress_events,
-            )
-            new_config["event_overrides"] = {
-                "turn": first_turn,
-                "force": force_events,
-                "suppress": suppress_events,
-            }
-            print(
-                f"  Event overrides for turn {first_turn}: "
-                f"force={force_events or '[]'}, suppress={suppress_events or '[]'}"
-            )
+            scenario.config.event_overrides = branch_overrides
+            new_config["event_overrides"] = branch_overrides.to_dict()
+            print(f"  Event overrides: {describe_overrides(branch_overrides)}")
 
         new_config_path.write_text(
             json.dumps(new_config, indent=2, ensure_ascii=False), encoding="utf-8"
@@ -2889,11 +3216,15 @@ def main():
         output_manager.run_dir = new_run_dir
 
         # Persist branched state at branch point so modifications are durable on disk.
-        persist_scenario_state_at_turn(new_run_dir, loaded_turn, scenario)
-        branch_point_metrics = {m.id: m.value for m in scenario.metrics.metrics.values()}
-        sync_summary_turn_state(new_run_dir, loaded_turn, branch_point_metrics)
+        if loaded_turn >= 1:
+            persist_scenario_state_at_turn(new_run_dir, loaded_turn, scenario)
+            branch_point_metrics = {m.id: m.value for m in scenario.metrics.metrics.values()}
+            sync_summary_turn_state(new_run_dir, loaded_turn, branch_point_metrics)
 
         start_turn = loaded_turn + 1
+        start_phase = next_phase(from_phase) if from_phase else "events"
+        if from_phase:
+            print(f"  → Turn {start_turn} continues from the {start_phase} phase")
         num_turns = args.turns or scenario.config.max_turns
         print(f"\nRunning simulation from turn {start_turn}")
         print(f"LLM Configuration:")
@@ -2907,6 +3238,9 @@ def main():
             print(f"  Actors: {actors_cfg} (all)")
         print(f"  Rules: {scenario.config.llm.rules}")
         print(f"  Metrics: {scenario.config.llm.metrics}")
+        if from_phase and start_turn > num_turns:
+            # The branch turn is unfinished business, as on resume.
+            num_turns = start_turn
         print(f"Turns: {start_turn} to {num_turns}")
 
         if start_turn > num_turns:
@@ -2923,7 +3257,8 @@ def main():
             llm_client=None,
             num_turns=num_turns,
             output_manager=output_manager,
-            start_turn=start_turn
+            start_turn=start_turn,
+            start_phase=start_phase,
         )
 
         # Finalize
@@ -2967,6 +3302,18 @@ def main():
     
     # Apply overrides
     apply_config_overrides(scenario, args.override)
+
+    # Forced/suppressed events: validated here, before any LLM call.
+    try:
+        event_overrides = resolve_run_event_overrides(args, scenario)
+    except ValueError as e:
+        print_override_errors(str(e))
+        return 1
+    if event_overrides is not None:
+        from .event_forcing import describe_overrides
+
+        scenario.config.event_overrides = event_overrides
+        print(f"  Event overrides: {describe_overrides(event_overrides)}")
 
     print(f"✓ Loaded: {scenario.config.name}")
     print(f"  Actors: {len(scenario.actors)}")
@@ -3034,7 +3381,13 @@ def main():
     output_base = resolve_output_base(args.scenario)
 
     output_manager = OutputManager(scenario, output_base)
-    run_dir = output_manager.start_run()
+    try:
+        run_dir = output_manager.start_run(
+            subdir=getattr(args, "output_subdir", None)
+        )
+    except ValueError as e:
+        print(f"❌ Error: {e}")
+        return 1
     print(f"Output directory: {run_dir.name}\n")
 
     # Create progress tracker
@@ -3104,9 +3457,12 @@ def run_live_menu_command(args, llm_client=None) -> int:
     from .live import (
         LiveError,
         is_live_run,
+        latest_llm_actors,
         mark_live_run,
         open_live_state,
+        parse_llm_actors_flag,
         read_run_seed,
+        recorded_llm_actors,
         run_menu_turn,
     )
 
@@ -3155,7 +3511,9 @@ def run_live_menu_command(args, llm_client=None) -> int:
             scenario.config.random_seed = random.getrandbits(64)
         output_base = resolve_output_base(args.target)
         output_manager = OutputManager(scenario, output_base)
-        run_dir = output_manager.start_run(prefix="live-")
+        run_dir = output_manager.start_run(
+            prefix="live-", subdir=getattr(args, "output_subdir", None)
+        )
         mark_live_run(run_dir)
         print(f"New live game: {run_dir}")
     else:
@@ -3163,10 +3521,21 @@ def run_live_menu_command(args, llm_client=None) -> int:
             print(
                 f"⚠️  {run_dir.name} is not marked as a live game – continuing anyway."
             )
+        if getattr(args, "seed", None) is not None:
+            print(
+                "⚠️  --seed only applies to new live games; this game keeps "
+                "the seed recorded in its config.json."
+            )
         seed = read_run_seed(run_dir)
         if seed is not None:
             scenario.config.random_seed = seed
-        output_manager = OutputManager(scenario, run_dir.parent.parent)
+        from .resume import get_scenario_path_from_run
+
+        try:
+            live_base = get_scenario_path_from_run(run_dir)
+        except ValueError:
+            live_base = run_dir.parent.parent
+        output_manager = OutputManager(scenario, live_base)
         output_manager.run_dir = run_dir
 
     if args.log_llm_io:
@@ -3176,6 +3545,24 @@ def run_live_menu_command(args, llm_client=None) -> int:
         if not run_model_preflight_checks(scenario):
             return 1
 
+    # An explicit flag wins (including "none" back to all-human); otherwise
+    # an existing game keeps the mode its menus recorded, falling back to
+    # the latest earlier record for hand-made menus, so regenerating menus
+    # never silently turns a mixed game all-human.
+    flag_actors = parse_llm_actors_flag(getattr(args, "llm_actors", None))
+    if flag_actors is not None:
+        llm_actors = flag_actors
+    else:
+        # An existing menu.json speaks for its own turn, including an
+        # explicit all-human record ([]): falling back to an older mixed
+        # record here would resurrect a mode the facilitator switched off.
+        from .live import menu_json_path
+
+        llm_actors = recorded_llm_actors(run_dir, args.turn)
+        if not llm_actors and not menu_json_path(run_dir, args.turn).is_file():
+            llm_actors = latest_llm_actors(run_dir, args.turn)
+        if llm_actors:
+            print(f"  Keeping model-played actors from menu.json: {', '.join(llm_actors)}")
     try:
         menus = run_menu_turn(
             scenario,
@@ -3187,6 +3574,7 @@ def run_live_menu_command(args, llm_client=None) -> int:
             samples=args.samples,
             llm_client=llm_client,
             config_overrides=getattr(args, "override", None),
+            llm_actors=llm_actors,
         )
     except LiveError as e:
         print(f"❌ Error: {e}")
@@ -3203,7 +3591,13 @@ def run_live_menu_command(args, llm_client=None) -> int:
 
 def run_live_resolve_command(args, llm_client=None, input_fn=input) -> int:
     """Handler for `live-resolve`: settle one live turn from the teams' picks."""
-    from .live import LiveCancelled, LiveError, parse_actor_action_specs, run_resolve_turn
+    from .live import (
+        LiveCancelled,
+        LiveError,
+        parse_actor_action_specs,
+        parse_llm_actors_flag,
+        run_resolve_turn,
+    )
 
     specs: dict[str, str] = {}
     try:
@@ -3211,6 +3605,8 @@ def run_live_resolve_command(args, llm_client=None, input_fn=input) -> int:
     except LiveError as e:
         print(f"❌ Error: {e}")
         return 1
+
+    llm_actors = parse_llm_actors_flag(getattr(args, "llm_actors", None))
 
     try:
         result = run_resolve_turn(
@@ -3222,6 +3618,8 @@ def run_live_resolve_command(args, llm_client=None, input_fn=input) -> int:
             log_llm_io=args.log_llm_io,
             llm_client=llm_client,
             input_fn=input_fn,
+            llm_actors=llm_actors,
+            extra_overrides=getattr(args, "override", None),
         )
     except LiveCancelled as e:
         print(f"Cancelled: {e}")
@@ -3279,6 +3677,8 @@ def run_live_command(args, input_fn=input, llm_client=None) -> int:
             skip_model_checks=args.skip_model_checks,
             log_llm_io=args.log_llm_io,
             override=args.override,
+            llm_actors=getattr(args, "llm_actors", None),
+            output_subdir=getattr(args, "output_subdir", None),
         )
 
     if args.target is not None:
@@ -3307,7 +3707,7 @@ def run_live_command(args, input_fn=input, llm_client=None) -> int:
         print(
             f"❌ No live-ready scenarios under {args.scenarios}. A scenario "
             "becomes live-ready by declaring a `workshop:` block in "
-            "scenario.yaml (see scenarios/global-ai-live)."
+            "scenario.yaml (see scenarios/live-toy-example)."
         )
         return 1
     if len(scenarios) == 1:
@@ -3386,6 +3786,9 @@ def _live_continue_game(args, run_dir, llm_client=None, input_fn=input) -> int:
                 seed=args.seed,
                 skip_model_checks=args.skip_model_checks,
                 log_llm_io=args.log_llm_io,
+                override=args.override,
+                llm_actors=getattr(args, "llm_actors", None),
+                output_subdir=getattr(args, "output_subdir", None),
             ),
             llm_client=llm_client,
         )
@@ -3398,6 +3801,8 @@ def _live_continue_game(args, run_dir, llm_client=None, input_fn=input) -> int:
                 no_auto_menu=False,
                 model=args.model,
                 log_llm_io=args.log_llm_io,
+                override=getattr(args, "override", None),
+                llm_actors=getattr(args, "llm_actors", None),
             ),
             llm_client=llm_client,
             input_fn=input_fn,
@@ -3415,6 +3820,8 @@ def _live_continue_game(args, run_dir, llm_client=None, input_fn=input) -> int:
             no_auto_menu=False,
             model=args.model,
             log_llm_io=args.log_llm_io,
+            override=getattr(args, "override", None),
+            llm_actors=getattr(args, "llm_actors", None),
         ),
         llm_client=llm_client,
         input_fn=input_fn,
@@ -3448,6 +3855,8 @@ def _live_resume_target(args, run_dir, llm_client=None, input_fn=input) -> int:
             skip_model_checks=args.skip_model_checks,
             log_llm_io=args.log_llm_io,
             override=args.override,
+            llm_actors=getattr(args, "llm_actors", None),
+            output_subdir=getattr(args, "output_subdir", None),
         ),
         llm_client=llm_client,
     )

@@ -6,7 +6,7 @@ Web survey of published AI wargames, tabletop exercises and scenario families, w
 
 ### 1. Intelligence Rising (CSER/FHI) – top pick, emulated 2026-09-23 (ECHO 2026-09-23)
 
-Status: emulated as `scenarios/intelligence-rising/` (4 actors, 6 metrics, 14 events, validated + smoke-tested + prompt sign-off generated), but not yet verified against the original – no TSG review, no batch comparison, Johan has not inspected the hand-off documents. Treat emulation fidelity as unconfirmed until then.
+Status: emulated as `scenarios/intelligence-rising/` (4 actors, 6 metrics, 14 events, validated + smoke-tested + prompt sign-off generated), but not yet verified against the original – no TSG review, no batch comparison, Johan has not inspected the hand-off documents. Treat emulation fidelity as unconfirmed until then. (ECHO 2026-10-09: the scenario has since been deleted at Johan's request; it can be restored from git history, e.g. `git show 3654f75ed:scenarios/intelligence-rising/scenario.yaml`.)
 
 The original AI strategy roleplay (Avin et al. 2020): 4+ stakeholders (US, China, Google, Microsoft, Baidu, Tencent) racing up a four-level tech tree to radically transformative AI (RTAI – either agentic AGI or Drexlerian Comprehensive AI Services). Mechanics cover R&D investment, product deployment, safety research, espionage/sabotage, and policy-making including international agreements. Later versions added a "Policy Tree" of frontier-AI governance policies (games with it were excluded from the analysis below) and an online adaptation.
 

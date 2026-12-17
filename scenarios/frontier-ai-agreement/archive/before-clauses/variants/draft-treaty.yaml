@@ -1,0 +1,66 @@
+# The table opens with a complete public draft treaty instead of open issues.
+# Source: Scher, Abecassis, Barnett and Abeyta, "An International Agreement to
+# Prevent the Premature Creation of Artificial Superintelligence", Appendix A,
+# arXiv 2511.10783v2, CC BY 4.0. Condensed from the articles named in each item.
+base: "../scenario.yaml"
+name: "Negotiating a Frontier AI Agreement — Draft Superintelligence Treaty on the Table"
+description: "Negotiations between the United States, China and a group of middle powers on an international agreement about frontier AI. The table opens with a complete draft treaty against artificial superintelligence, written by independent researchers. No party wrote it and none has endorsed it. The talks can end in a signed agreement, in a breakdown or with nothing signed."
+
+store:
+  issues:
+    initial:
+      - fields:
+          issue: "Purpose: no artificial superintelligence"
+          status: proposed
+          text: "Draft (Article I): No Party develops, deploys or seeks to develop or deploy artificial superintelligence by any means. Each Party prohibits and prevents it within its jurisdiction, and neither carries out nor permits activities that materially advance toward it. Artificial superintelligence means AI with such superhuman cognitive performance that it could plan and carry out the destruction of humanity."
+          objections: "None yet"
+      - fields:
+          issue: "Limits on AI training"
+          status: proposed
+          text: "Draft (Article IV): Training runs above 10^24 FLOP are banned, as are post-training runs above 10^23 FLOP. Runs between 10^22 and 10^24 FLOP are reported in advance and need approval. Smaller runs are free. The joint technical body can change the thresholds and grant exceptions for activities such as safety evaluations, self-driving vehicles and medical technology. Some AI systems already trained today are above the limit."
+          objections: "None yet"
+      - fields:
+          issue: "Approval and monitoring of permitted training"
+          status: proposed
+          text: "Draft (Article IV): A run above 10^22 FLOP starts only after written approval from American and Chinese inspectors who are physically present at the facility. Either can refuse or demand changes. The Party gives supervised access to training code and data, uses only techniques on a joint whitelist and provides copies of the model on request. The joint technical body can order a pause. Inspectors may not take data or storage devices with them."
+          objections: "None yet"
+      - fields:
+          issue: "AI chips in declared and monitored facilities"
+          status: proposed
+          text: "Draft (Articles V and VII): Within 120 days, every cluster with more computing power than 16 H100 chips is moved to declared facilities and entered in a register that is updated every 90 days. Parties accept continuous on-site verification of how the chips are used, by methods that may include inspectors, cameras, power measurements and mechanisms that can disable chips. If use cannot be verified, the chips are switched off."
+          objections: "None yet"
+      - fields:
+          issue: "Chip production and trade in chips"
+          status: proposed
+          text: "Draft (Article VI): Production of AI chips is monitored from fabrication to installation, and stops where that is not possible. Sales of AI chips between Parties are presumed approved and are tracked. Sales of chipmaking equipment need consensus between the United States and China. Sales of either to states outside the agreement are presumed denied. Total annual production can be capped."
+          objections: "None yet"
+      - fields:
+          issue: "Restrictions on AI research"
+          status: proposed
+          text: "Draft (Articles VIII and IX): Research that materially advances toward superintelligence or undermines verification is restricted, including better training methods for general AI and more efficient AI chips. The joint technical body decides what is banned and what is allowed under monitoring. Each Party sets penalties in its own law. Verification can include interviews with researchers and auditors from the United States and China placed in high-risk organizations. Research on specific applications is free."
+          objections: "None yet"
+      - fields:
+          issue: "Challenge inspections, intelligence and whistleblowers"
+          status: proposed
+          text: "Draft (Article X): A Party can request inspection of a suspected site. It requires consensus between the United States and China, access is given within 24 hours, and each Party can be inspected at most 20 times a year. Parties may use their own intelligence and may not obstruct that of others. Whistleblowers are protected from reprisals and offered asylum."
+          objections: "None yet"
+      - fields:
+          issue: "Who decides"
+          status: proposed
+          text: "Draft (Articles III and XIV): An Executive Council, at first the United States and China only, decides by consensus and can veto the joint technical body, which runs verification under a Director-General. The Council can invite other Parties to take part in discussions without a vote. It alone adopts amendments. Its members pay the budget."
+          objections: "None yet"
+      - fields:
+          issue: "Disputes, violations and protective actions"
+          status: proposed
+          text: "Draft (Articles XI and XII): Concerns are answered within 5 days, then go to the Executive Council, which can demand more monitoring, surrender of hardware or sanctions. On credible evidence that anyone, Party or not, is developing superintelligence, a Party may take necessary and proportionate action, from sanctions to sabotage, seizure and military strikes against AI facilities. Others do not treat this as aggression."
+          objections: "None yet"
+      - fields:
+          issue: "Duration, review and withdrawal"
+          status: proposed
+          text: "Draft (Articles XIV and XV): Unlimited duration, with a review conference every three years. A Party can withdraw with 12 months' notice if extraordinary events threaten its supreme interests. Before leaving it removes its AI chip clusters and advanced chipmaking equipment or makes them permanently unusable. Protective actions can still be taken against it."
+          objections: "None yet"
+      - fields:
+          issue: "Reporting serious AI incidents"
+          status: open
+          text: "No text yet. The draft does not cover this."
+          objections: "None yet"

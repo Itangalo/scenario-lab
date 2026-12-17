@@ -1,0 +1,8 @@
+# The base scenario plus nine external events that can happen at random during
+# the talks (about 0.6 per session). The base scenario has none.
+base: "../scenario.yaml"
+name: "Negotiating a Frontier AI Agreement — Random External Events"
+
+patches:
+  - resource: events
+    path: random-events.events.patch.md

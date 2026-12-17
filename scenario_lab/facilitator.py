@@ -1,13 +1,15 @@
-"""Facilitator web UI for live workshop games (stdlib only, no new dependencies).
+"""Web UI for live games (stdlib only, no new dependencies).
 
-Runs a small localhost server so a workshop leader never has to touch the
-terminal: pick a scenario, prepare the turn's menus, collect the teams' picks
-in the browser, resolve, and print the handouts – all from one page.
+Runs a small localhost server so nobody has to touch the terminal. The page
+it serves (``player_page.PLAYER_HTML``) covers the whole game: pick a
+scenario and the actors humans play, read the briefing, choose or combine
+options, resolve, read the outcome, and print briefings, team sheets and
+outcomes for a room.
 
 Thin layer only: every game action delegates to ``live.py`` (``run_menu_turn``,
-``run_resolve_turn``, ``read_menus`` …), so a GUI-driven game produces exactly
-the same artifacts as the CLI flow and the two stay interoperable on the same
-run directories. No prompt, rule, or persistence logic lives here.
+``run_resolve_turn``, ``read_menus`` …), so a game played in the browser
+produces exactly the same artifacts as the CLI flow and the two stay
+interoperable on the same run directories. No rule logic lives here.
 
 Usage:
     python -m scenario_lab.facilitator [--port 8000] [--scenarios scenarios]
@@ -19,6 +21,8 @@ import argparse
 import itertools
 import json
 import random
+import re
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -31,10 +35,13 @@ from .live import (
     completed_turns,
     find_live_runs,
     find_live_scenarios,
+    is_game_over,
     newest_pending_turn,
     open_live_state,
     pending_live_turns,
     read_menus,
+    reached_reference,
+    read_outcome,
     read_run_seed,
     resolve_pick,
     run_menu_turn,
@@ -65,17 +72,47 @@ def list_scenarios(root: Optional[Path] = None) -> list[dict[str, str]]:
 
 
 def list_runs(scenario_path: str) -> list[dict[str, Any]]:
-    """Existing live games for a scenario, newest first."""
+    """Existing live games for a scenario, newest first; archived ones left out."""
+    from .admin import read_meta
+
     runs = find_live_runs(Path(scenario_path))
-    return [
-        {
-            "run_dir": str(r.run_dir),
-            "name": r.run_dir.name,
-            "completed_turns": r.completed_turns,
-            "pending_turn": r.pending_turn,
-        }
-        for r in runs
-    ]
+    out = []
+    for r in runs:
+        meta = read_meta(r.run_dir)
+        if meta.get("archived"):
+            continue
+        out.append(
+            {
+                "run_dir": str(r.run_dir),
+                "name": r.run_dir.name,
+                "label": str(meta.get("label") or ""),
+                "dry_run": bool(meta.get("dry_run")),
+                "completed_turns": r.completed_turns,
+                "pending_turn": r.pending_turn,
+                **_run_end_state(r.run_dir, r.completed_turns),
+            }
+        )
+    return out
+
+
+def _run_end_state(run_dir: Path, done: Optional[int]) -> dict[str, Any]:
+    """Whether a live game is over, read from its own files (no scenario load).
+
+    Over means every turn is played or the run ended early on a termination
+    condition (such as a global catastrophe); "ended_early" tells them apart.
+    """
+    try:
+        config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
+        max_turns = int(config.get("max_turns") or 0)
+    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+        max_turns = 0
+    try:
+        summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        summary = {}
+    ended_early = bool(isinstance(summary, dict) and summary.get("termination"))
+    finished = ended_early or (bool(max_turns) and (done or 0) >= max_turns)
+    return {"max_turns": max_turns or None, "finished": finished, "ended_early": ended_early}
 
 
 def game_state(run_dir: str) -> dict[str, Any]:
@@ -103,11 +140,63 @@ def game_state(run_dir: str) -> dict[str, Any]:
         "turns": turns,
         "pending_turn": newest_pending_turn(run_path),
         "completed_turns": completed_turns(run_path),
+        "finished": is_game_over(run_path, scenario.config.max_turns),
+        "human_actors": _human_actors(run_path),
+        "periods": _turn_periods(scenario, scenario.config.max_turns),
+        "turn_unit": turn_unit(str(scenario.config.time_scale or "")),
+        "actor_actions": scenario.config.workshop.actor_actions,
+        "meta": _meta(run_path),
     }
 
 
+def _meta(run_path: Path) -> dict[str, Any]:
+    from .admin import read_meta
+
+    return read_meta(run_path)
+
+
+def turn_unit(time_scale: str) -> str:
+    """What one turn is called in the player view: "half year", "year", "turn"."""
+    m = re.match(r"\s*(\d+)\s*(day|week|month|year)s?\b", time_scale.lower())
+    if not m:
+        return "turn"
+    n, unit = int(m.group(1)), m.group(2)
+    if unit == "month":
+        named = {1: "month", 3: "quarter", 6: "half year", 12: "year"}
+        if n in named:
+            return named[n]
+    if n == 1:
+        return unit
+    return f"{n} {unit}s"
+
+
+def _human_actors(run_path: Path) -> list[str]:
+    """Actor ids played by humans: those with a menu in the newest menu turn."""
+    for n in sorted(turn_numbers(run_path), reverse=True):
+        try:
+            return list(read_menus(run_path, n))
+        except LiveError:
+            continue
+    return []
+
+
+def _turn_periods(scenario: Any, max_turns: int) -> dict[str, str]:
+    """Readable time period per turn number (0 is the starting point)."""
+    from .loader import get_time_period
+
+    start = str(scenario.config.start_date or "")
+    scale = str(scenario.config.time_scale or "")
+    periods: dict[str, str] = {}
+    for n in range(0, max_turns + 1):
+        try:
+            periods[str(n)] = get_time_period(start, n, scale)
+        except Exception:
+            periods[str(n)] = f"Turn {n}"
+    return periods
+
+
 def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
-    """Briefing markdown plus structured menus for one turn (menus may be None)."""
+    """Briefing markdown, structured menus, and (once resolved) the outcome."""
     run_path = Path(run_dir)
     turn_dir = run_path / f"turn-{turn:02d}"
     briefing_path = turn_dir / "live" / "briefing.md"
@@ -122,6 +211,10 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
         "turn": turn,
         "briefing_md": briefing,
         "resolved": resolved,
+        "outcome_md": read_outcome(run_path, turn) if resolved else "",
+        "moves": turn_moves(run_path, turn, list(menus or {})) if resolved else {},
+        "events": turn_events(run_path, turn),
+        "needs_translation": turn == 1 and _needs_translation(run_path),
         "menus": (
             {
                 aid: {
@@ -140,6 +233,120 @@ def turn_payload(run_dir: str, turn: int) -> dict[str, Any]:
     }
 
 
+_BOLD_HEADLINE = re.compile(r"^\*\*(.+?)\*\*:?\s*(.*)$", re.DOTALL)
+_LIST_MARK = re.compile(r"^(?:[-*]|\d+[.)])\s+")
+_ACTION_PREFIX = re.compile(r"^(?:(?:action|move)\s*\d+\s*[:.\-–]\s*|\d+[.)]\s+)", re.IGNORECASE)
+_FIRST_SENTENCE = re.compile(r"^(.{20,160}?[.;:])\s+(.*)$", re.DOTALL)
+
+
+def parse_actions(text: str) -> list[dict[str, str]]:
+    """Headline and text of each action in an actor's turn document.
+
+    Human picks are written as ``### Title`` followed by the option text.
+    Model-played actors write ``**Title:** text`` per action, numbered or
+    bulleted lists, or plain paragraphs; a plain paragraph's first sentence
+    becomes its headline.
+    """
+    body = text.split("## Actions", 1)[1] if "## Actions" in text else text
+    body = re.split(r"\n## ", body, maxsplit=1)[0]
+    actions: list[dict[str, str]] = []
+    in_section = False  # under a "### Title": every paragraph belongs to it
+    for para in re.split(r"\n\s*\n", body):
+        para = " ".join(line.strip() for line in para.strip().splitlines())
+        if not para:
+            continue
+        if para.startswith("### "):
+            actions.append({"title": para[4:].strip(), "text": ""})
+            in_section = True
+            continue
+        if in_section:
+            actions[-1]["text"] = (actions[-1]["text"] + " " + para).strip()
+            continue
+        para = _LIST_MARK.sub("", para)
+        if (bold := _BOLD_HEADLINE.match(para)):
+            title, rest = bold.group(1).strip().rstrip(":"), bold.group(2).strip()
+        elif (first := _FIRST_SENTENCE.match(para)):
+            title, rest = first.group(1).rstrip(".;:"), first.group(2).strip()
+        elif len(para) > 120:
+            cut = para[:110].rsplit(" ", 1)[0]
+            title, rest = cut.rstrip(",;:") + " …", "… " + para[len(cut):].strip()
+        else:
+            title, rest = para, ""
+        actions.append({"title": _ACTION_PREFIX.sub("", title).strip(), "text": rest})
+    return actions
+
+
+def turn_moves(run_path: Path, turn: int, human_ids: list[str]) -> dict[str, Any]:
+    """What every actor did in a resolved turn, human-played ones flagged."""
+    actors_dir = run_path / f"turn-{turn:02d}" / "2-actors"
+    moves: dict[str, Any] = {}
+    if not actors_dir.is_dir():
+        return moves
+    for path in sorted(actors_dir.glob("*.md")):
+        if path.stem.endswith("-statements"):
+            continue
+        try:
+            actions = parse_actions(path.read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        moves[path.stem] = {"human": path.stem in human_ids, "actions": actions}
+    return moves
+
+
+def _needs_translation(run_path: Path) -> bool:
+    from .opening_translation import needs_translation
+
+    try:
+        return needs_translation(run_path)
+    except Exception:
+        return False
+
+
+def turn_events(run_path: Path, turn: int) -> list[dict[str, Any]]:
+    """The turn's events: card title, general description, in-world text."""
+    from .actor_sampling import load_triggered_events
+    from .event_flavour import describe_events, read_event_texts
+
+    try:
+        triggered = load_triggered_events(run_path, turn, required=False) or []
+    except ValueError:
+        return []
+    if not triggered:
+        return []
+    scenario, _ = open_live_state(run_path, 1)
+    texts = read_event_texts(run_path, turn)
+    events = describe_events(scenario, triggered)
+    for event in events:
+        item = texts.get(event["id"], {})
+        event["headline"] = item.get("headline", "")
+        event["text"] = item.get("text", "")
+    return events
+
+
+def write_event_texts(run_dir: str, turn: int, log: Optional[Callable[[str], None]] = None) -> dict[str, Any]:
+    """Generate a turn's display texts; never raises on model errors.
+
+    The in-world event texts, and for turn 1 of a game played in another
+    language the translated opening briefing.
+    """
+    from .event_flavour import generate_event_texts
+    from .opening_translation import translate_opening
+
+    if turn == 1:
+        try:
+            translate_opening(Path(run_dir), llm_client=LLM_CLIENT, log=log)
+        except Exception as e:  # display-only: the original opening stays
+            if log is not None:
+                log(f"Could not translate the opening briefing ({e}).")
+    try:
+        texts = generate_event_texts(Path(run_dir), turn, llm_client=LLM_CLIENT, log=log)
+    except Exception as e:  # display-only: fall back to the general descriptions
+        if log is not None:
+            log(f"Could not write the news items ({e}); showing the event cards as they are.")
+        texts = {}
+    return {"run_dir": run_dir, "turn": turn, "count": len(texts)}
+
+
 def validate_picks(run_dir: str, turn: int, picks: dict[str, str]) -> dict[str, str]:
     """Check picks against the recorded menus; raises LiveError with a reason."""
     menus = read_menus(Path(run_dir), turn)
@@ -155,7 +362,9 @@ def validate_picks(run_dir: str, turn: int, picks: dict[str, str]) -> dict[str, 
         raise LiveError(f"Missing picks for: {', '.join(missing)}.")
     cleaned: dict[str, str] = {}
     for aid in actor_ids:
-        spec = str(picks[aid]).strip()
+        # A move that names options by number gets their texts attached, so
+        # "3 and 6, combined" reaches the Game Master with content.
+        spec = expand_option_refs(str(picks[aid]).strip(), menus[aid])
         resolve_pick(spec, menus[aid])  # raises on out-of-range / multi-pick
         cleaned[aid] = spec
     return cleaned
@@ -171,6 +380,7 @@ def prepare_turn(
     model: Optional[str] = None,
     overrides: Optional[list[str]] = None,
     log: Optional[Callable[[str], None]] = None,
+    llm_actors: Optional[list[str]] = None,
 ) -> dict[str, Any]:
     """Prepare one turn's menus; creates a new live game for a scenario target.
 
@@ -247,10 +457,48 @@ def prepare_turn(
         samples=samples,
         llm_client=LLM_CLIENT,
         config_overrides=overrides,
+        llm_actors=llm_actors,
     )
     for menu in menus.values():
         emit(f"  {menu.actor_name}: {len(menu.options)} options")
+    write_event_texts(str(run_dir), turn, log=emit)
     return {"run_dir": str(run_dir), "turn": turn}
+
+
+_REF_ONLY = re.compile(
+    r"^(?:options?|nr|no|#|\d+|and|or|plus|with|both|together|combined|combine|"
+    r"the|of|[\s,.&+/;:()\-–])*$",
+    re.IGNORECASE,
+)
+_REF_AFTER_WORD = re.compile(r"\boptions?\s+((?:\d+\s*(?:,|and|&|\+|or|/)?\s*)+)", re.IGNORECASE)
+
+
+def expand_option_refs(spec: str, menu: Any) -> str:
+    """Add the full text of menu options a free-text move refers to by number.
+
+    Players type things like "3 and 6, combined" or "option 2 plus a public
+    statement". The Game Master never sees the menu, so such a move arrives
+    without content; this appends the options' titles and texts. A move made
+    only of numbers and joining words counts all its numbers; otherwise only
+    numbers after "option(s)" count. Out-of-range numbers are ignored.
+    """
+    text = spec.strip()
+    if not text or text.isdigit():
+        return spec
+    if _REF_ONLY.match(text):
+        numbers = re.findall(r"\d+", text)
+    else:
+        numbers = [n for group in _REF_AFTER_WORD.findall(text) for n in re.findall(r"\d+", group)]
+    by_index = {o.index: o for o in menu.options}
+    refs = []
+    for n in numbers:
+        i = int(n)
+        if i in by_index and i not in refs and by_index[i].text.strip() not in text:
+            refs.append(i)
+    if not refs:
+        return spec
+    listed = "\n".join(f"- Option {i}, {by_index[i].title}: {by_index[i].text}" for i in refs)
+    return f"{text}\n\nThe menu options this move refers to:\n\n{listed}"
 
 
 def resolve_turn(
@@ -267,7 +515,6 @@ def resolve_turn(
         if log is not None:
             log(msg)
 
-    emit(f"Resolving turn {turn} from team picks (waiting for the model)...")
     result = run_resolve_turn(
         Path(run_dir),
         turn,
@@ -277,6 +524,9 @@ def resolve_turn(
         llm_client=LLM_CLIENT,
     )
     emit(f"Turn {result.turn} resolved.")
+    next_turn = newest_pending_turn(Path(run_dir))
+    if next_turn is not None and next_turn > turn:
+        write_event_texts(run_dir, next_turn, log=emit)
     state = game_state(run_dir)
     return {
         "run_dir": str(Path(run_dir)),
@@ -299,10 +549,185 @@ def model_warnings(scenario_path: str) -> list[str]:
     llm_config = getattr(scenario.config, "llm", None)
     if llm_config is None:
         return []
+    warnings: list[str] = []
     try:
-        return [str(w) for w in collect_model_hygiene_warnings(llm_config)]
+        from .describe import _route_str
+        from .keys import missing_key_warning
+
+        routes = [
+            _route_str(getattr(llm_config, task))
+            for task in ("events", "actors", "rules", "metrics", "summary", "referee")
+            if getattr(llm_config, task, None) is not None
+        ]
+        missing = missing_key_warning(routes)
+        if missing:
+            warnings.append(missing)
     except Exception:
-        return []
+        pass
+    try:
+        return warnings + [str(w) for w in collect_model_hygiene_warnings(llm_config)]
+    except Exception:
+        return warnings
+
+
+# ---------------------------------------------------------------------------
+# Player view helpers: scenario and variant choice, actors, metric history.
+# ---------------------------------------------------------------------------
+
+
+def _read_yaml(path: Path) -> Optional[dict[str, Any]]:
+    import yaml
+
+    try:
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def list_play_scenarios(root: Optional[Path] = None) -> list[dict[str, Any]]:
+    """Scenarios playable live, each with its playable targets.
+
+    A target is the scenario itself when its scenario.yaml has a
+    ``workshop:`` block, plus every variant under ``live/`` that has one.
+    Scenarios without any such target are left out. Existing live games are
+    listed per scenario directory, since games started from a variant are
+    stored under the scenario's own runs/.
+    """
+    base = scenarios_root(root)
+    found: list[dict[str, Any]] = []
+    if not base.is_dir():
+        return found
+    for child in sorted(base.iterdir()):
+        config = _read_yaml(child / "scenario.yaml") if child.is_dir() else None
+        if config is None:
+            continue
+        targets = []
+        if "workshop" in config:
+            targets.append({"path": str(child), "label": "Base scenario"})
+        live_dir = child / "live"
+        if live_dir.is_dir():
+            for variant in sorted(live_dir.glob("*.yaml")):
+                data = _read_yaml(variant)
+                if data is not None and "workshop" in data:
+                    label = str(data.get("name") or variant.stem)
+                    targets.append({"path": str(variant), "label": label})
+        if not targets:
+            continue
+        found.append(
+            {
+                "id": str(child),
+                "name": str(config.get("name") or child.name),
+                "description": " ".join(str(config.get("description") or "").split()),
+                "targets": targets,
+            }
+        )
+    return found
+
+
+def target_info(target: str) -> dict[str, Any]:
+    """What the setup screen shows for a scenario or variant: frame and actors."""
+    from .loader import load_scenario
+
+    try:
+        scenario = load_scenario(Path(target))
+    except (FileNotFoundError, ValueError) as e:
+        raise LiveError(f"Cannot load {target}: {e}")
+    return {
+        "target": target,
+        "name": scenario.config.name,
+        "description": " ".join(str(scenario.config.description or "").split()),
+        "start_date": str(scenario.config.start_date or ""),
+        "time_scale": str(scenario.config.time_scale or ""),
+        "max_turns": scenario.config.max_turns,
+        "actors": [
+            {"id": aid, "name": a.name, "description": a.short_description}
+            for aid, a in scenario.actors.items()
+        ],
+    }
+
+
+def llm_actors_for(target: str, human_actors: list[str]) -> list[str]:
+    """The actors the model plays, given the ones humans play; validates both."""
+    actor_ids = [a["id"] for a in target_info(target)["actors"]]
+    humans = [str(h) for h in human_actors]
+    unknown = sorted(set(humans) - set(actor_ids))
+    if unknown:
+        raise LiveError(f"Unknown actor(s): {', '.join(unknown)}.")
+    if not humans:
+        raise LiveError("Choose at least one actor for a human player.")
+    return [aid for aid in actor_ids if aid not in humans]
+
+
+def metric_history(run_dir: str) -> dict[str, Any]:
+    """Each metric's value at the start and after every resolved turn."""
+    run_path = Path(run_dir)
+    opening, _ = open_live_state(run_path, 1)
+    metrics = opening.metrics.metrics
+    series = {mid: [float(m.value)] for mid, m in metrics.items()}
+    for n in turn_numbers(run_path):
+        path = run_path / f"turn-{n:02d}" / "4-metrics.json"
+        if not path.exists():
+            break
+        try:
+            values = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            break
+        for mid, points in series.items():
+            raw = values.get(mid, points[-1]) if isinstance(values, dict) else points[-1]
+            try:
+                points.append(float(raw))
+            except (TypeError, ValueError):
+                points.append(points[-1])
+    out = []
+    for mid, metric in metrics.items():
+        metric.value = series[mid][-1]
+        out.append(
+            {
+                "id": mid,
+                "name": metric.display_name,
+                "unit": metric.unit,
+                "min": metric.min_value,
+                "max": metric.max_value,
+                "values": series[mid],
+                "reference": reached_reference(metric),
+            }
+        )
+    return {"run_dir": str(run_path), "metrics": out, "events": game_event_log(run_path)}
+
+
+def game_event_log(run_path: Path) -> list[dict[str, Any]]:
+    """Every event of the game's resolved turns, in order, with its turn.
+
+    Catalogue events, emergent developments the Game Master introduced and
+    events a facilitator added, each marked by kind; card text as on the
+    briefing's event cards, news headline where one was written.
+    """
+    from .actor_sampling import load_triggered_events
+
+    done = completed_turns(run_path) or 0
+    log: list[dict[str, Any]] = []
+    for n in turn_numbers(run_path):
+        if n > done:
+            continue
+        try:
+            raw = load_triggered_events(run_path, n, required=False) or []
+        except ValueError:
+            continue
+        described = turn_events(run_path, n)
+        for item, event in zip(raw, described):
+            kind = "injected" if item.get("injected") else ("emergent" if event.get("emergent") else "listed")
+            log.append(
+                {
+                    "turn": n,
+                    "id": event["id"],
+                    "title": event["title"],
+                    "kind": kind,
+                    "card": event.get("card", ""),
+                    "headline": event.get("headline", ""),
+                }
+            )
+    return log
 
 
 # ---------------------------------------------------------------------------
@@ -326,6 +751,54 @@ def _run_lock(key: str) -> threading.Lock:
         return lock
 
 
+class _JobStdout:
+    """Copies what the engine prints during a job into that job's log.
+
+    The engine reports progress with print() – which actor is deciding, which
+    Game Master step is running – from the job's thread and from worker
+    threads it starts, so lines go to the most recently started running job.
+    Everything is still written to the real stdout as before.
+    """
+
+    def __init__(self, real: Any) -> None:
+        self.real = real
+        self._buffer = ""
+        self._lock = threading.Lock()
+
+    def write(self, text: str) -> int:
+        self.real.write(text)
+        with self._lock:
+            self._buffer += text
+            *lines, self._buffer = self._buffer.split("\n")
+        for line in lines:
+            line = line.strip()
+            if line:
+                _append_to_active_job(line)
+        return len(text)
+
+    def flush(self) -> None:
+        self.real.flush()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.real, name)
+
+
+_ACTIVE_JOBS: list[str] = []
+
+
+def _append_to_active_job(line: str) -> None:
+    with _JOBS_LOCK:
+        if _ACTIVE_JOBS:
+            job = _JOBS.get(_ACTIVE_JOBS[-1])
+            if job is not None and job["log"][-1:] != [line]:
+                job["log"].append(line)
+
+
+def _install_stdout_capture() -> None:
+    if not isinstance(sys.stdout, _JobStdout):
+        sys.stdout = _JobStdout(sys.stdout)
+
+
 def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
     """Run fn in a background thread; the frontend polls /api/job?id=."""
     job_id = f"job-{next(_JOB_SEQ)}"
@@ -344,6 +817,8 @@ def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
             _JOBS[job_id]["log"].append(msg)
 
     def work() -> None:
+        with _JOBS_LOCK:
+            _ACTIVE_JOBS.append(job_id)
         try:
             result = fn(append)
             with _JOBS_LOCK:
@@ -358,6 +833,10 @@ def submit_job(kind: str, fn: Callable[[], dict[str, Any]]) -> str:
             with _JOBS_LOCK:
                 _JOBS[job_id]["error"] = f"Unexpected error: {e}"
                 _JOBS[job_id]["status"] = "error"
+        finally:
+            with _JOBS_LOCK:
+                if job_id in _ACTIVE_JOBS:
+                    _ACTIVE_JOBS.remove(job_id)
 
     threading.Thread(target=work, daemon=True).start()
     return job_id
@@ -400,8 +879,8 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_html(self) -> None:
-        body = INDEX_HTML.encode("utf-8")
+    def _send_html(self, page: str) -> None:
+        body = page.encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -426,17 +905,26 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         query = urllib.parse.parse_qs(parsed.query)
         arg = lambda k: query.get(k, [None])[0]  # noqa: E731
         try:
-            if parsed.path == "/":
-                self._send_html()
+            if parsed.path in ("/", "/play"):
+                from .player_page import PLAYER_HTML
+
+                self._send_html(PLAYER_HTML)
+            elif parsed.path == "/api/play/scenarios":
+                root = self.server.scenarios_dir  # type: ignore[attr-defined]
+                self._send_json({"scenarios": list_play_scenarios(root)})
+            elif parsed.path == "/api/target":
+                self._send_json(target_info(self._path(arg("path"), "path")))
+            elif parsed.path == "/api/history":
+                self._send_json(metric_history(self._path(arg("run"), "run")))
             elif parsed.path == "/api/scenarios":
                 root = self.server.scenarios_dir  # type: ignore[attr-defined]
                 self._send_json({"scenarios": list_scenarios(root)})
             elif parsed.path == "/api/runs":
-                self._send_json({"runs": list_runs(_require(arg("scenario"), "scenario"))})
+                self._send_json({"runs": list_runs(self._path(arg("scenario"), "scenario"))})
             elif parsed.path == "/api/game":
-                self._send_json(game_state(_require(arg("run"), "run")))
+                self._send_json(game_state(self._path(arg("run"), "run")))
             elif parsed.path == "/api/turn":
-                run = _require(arg("run"), "run")
+                run = self._path(arg("run"), "run")
                 turn_raw = _require(arg("turn"), "turn")
                 self._send_json(turn_payload(run, int(turn_raw)))
             elif parsed.path == "/api/job":
@@ -445,9 +933,15 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                     self._send_json({"error": "Unknown job id."}, status=404)
                 else:
                     self._send_json(job)
+            elif parsed.path in ("/admin", "/admin/"):
+                from .admin_page import ADMIN_HTML
+
+                self._send_html(ADMIN_HTML)
+            elif parsed.path.startswith("/api/admin/") or parsed.path in ADMIN_GET:
+                self._send_json(self._admin_get(parsed.path, arg))
             elif parsed.path == "/api/hygiene":
                 self._send_json(
-                    {"warnings": model_warnings(_require(arg("scenario"), "scenario"))}
+                    {"warnings": model_warnings(self._path(arg("scenario"), "scenario"))}
                 )
             else:
                 self._send_json({"error": "Not found."}, status=404)
@@ -461,10 +955,7 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
         body = self._read_json()
         try:
             if parsed.path == "/api/prepare":
-                target = body.get("target")
-                if not target or not isinstance(target, str):
-                    self._send_json({"error": "Missing 'target'."}, status=400)
-                    return
+                target = self._path(body.get("target"), "target")
                 params = {
                     "target": target,
                     "turn": body.get("turn"),
@@ -475,8 +966,27 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                     "model": body.get("model") or None,
                     "overrides": body.get("overrides") or None,
                 }
+                humans = body.get("human_actors")
+                if humans is not None:
+                    if not isinstance(humans, list):
+                        self._send_json({"error": "'human_actors' must be a list."}, status=400)
+                        return
+                    try:
+                        params["llm_actors"] = llm_actors_for(target, humans)
+                    except LiveError as e:
+                        self._send_json({"error": str(e)}, status=400)
+                        return
                 lock_key = f"prepare:{target}"
                 job_id = submit_job("prepare", lambda log: _locked(lock_key, log, params))
+                self._send_json({"job": job_id})
+            elif parsed.path == "/api/event-texts":
+                run = body.get("run")
+                turn = body.get("turn")
+                if not run or turn is None:
+                    self._send_json({"error": "Missing 'run' or 'turn'."}, status=400)
+                    return
+                r, t = self._path(str(run), "run"), int(turn)
+                job_id = submit_job("event-texts", lambda log: write_event_texts(r, t, log=log))
                 self._send_json({"job": job_id})
             elif parsed.path == "/api/resolve":
                 run = body.get("run")
@@ -487,23 +997,184 @@ class FacilitatorHandler(BaseHTTPRequestHandler):
                         {"error": "Missing 'run', 'turn', or 'picks'."}, status=400
                     )
                     return
+                run = self._path(str(run), "run")
                 try:
-                    validate_picks(str(run), int(turn), {k: str(v) for k, v in picks.items()})
+                    validate_picks(run, int(turn), {k: str(v) for k, v in picks.items()})
                 except LiveError as e:
                     self._send_json({"error": str(e)}, status=400)
                     return
                 model = body.get("model") or None
-                r, t = str(run), int(turn)
+                r, t = self._path(str(run), "run"), int(turn)
                 p = {k: str(v) for k, v in picks.items()}
                 job_id = submit_job(
                     "resolve",
                     lambda log: _locked_resolve(f"resolve:{r}:{t}", r, t, p, model, log),
                 )
                 self._send_json({"job": job_id})
+            elif parsed.path in ADMIN_POST:
+                self._send_json(self._admin_post(parsed.path, body))
             else:
                 self._send_json({"error": "Not found."}, status=404)
+        except LiveError as e:
+            self._send_json({"error": str(e)}, status=400)
         except (ValueError, TypeError) as e:
             self._send_json({"error": f"Bad request: {e}"}, status=400)
+
+    # -- Facilitator and admin tools (see admin.py) ---------------------------
+
+    def _root(self) -> Path:
+        return Path(self.server.scenarios_dir)  # type: ignore[attr-defined]
+
+    def _path(self, value: Any, name: str) -> str:
+        """A path parameter, required and inside the scenarios folder."""
+        from .admin import within
+
+        if not value or not isinstance(value, str):
+            raise LiveError(f"Missing '{name}'.")
+        return str(within(self._root(), value))
+
+    def _admin_get(self, path: str, arg: Callable[[str], Optional[str]]) -> Any:
+        from . import admin
+
+        if path == "/api/admin/scenarios":
+            return {"scenarios": admin.list_all_scenarios(self._root())}
+        if path == "/api/admin/scenario":
+            return admin.inspect_scenario(self._path(arg("path"), "path"))
+        if path == "/api/estimate":
+            turns = arg("turns")
+            return admin.estimate_target(self._path(arg("target"), "target"), int(turns) if turns else None)
+        if path == "/api/stamp":
+            return admin.game_stamp(self._path(arg("run"), "run"))
+        if path == "/api/game-events":
+            return admin.game_events(self._path(arg("run"), "run"))
+        if path == "/api/debrief":
+            return admin.debrief(self._path(arg("run"), "run"), batch=arg("batch") or None)
+        if path == "/api/archive":
+            return admin.archive_listing(self._path(arg("scenario"), "scenario"))
+        if path == "/api/keys":
+            from .keys import key_status, keys_file
+
+            return {"keys": key_status(), "local": self._local(), "file": str(keys_file())}
+        raise LiveError("Not found.")
+
+    def _local(self) -> bool:
+        from .keys import is_local_host
+
+        return is_local_host(str(self.server.server_address[0]))  # type: ignore[index]
+
+    def _admin_post(self, path: str, body: dict[str, Any]) -> Any:
+        from . import admin
+
+        if path == "/api/run-meta":
+            archived = body.get("archived")
+            return admin.set_run_meta(
+                self._path(body.get("run"), "run"),
+                label=body.get("label") if isinstance(body.get("label"), str) else None,
+                archived=bool(archived) if archived is not None else None,
+            )
+        if path == "/api/undo":
+            run = self._path(body.get("run"), "run")
+            lock = _run_lock(f"prepare:{run}")
+            if not lock.acquire(blocking=False):
+                raise LiveError("An action for this game is already running – wait for it.")
+            try:
+                return admin.undo_last_turn(run)
+            finally:
+                lock.release()
+        if path == "/api/branch":
+            return admin.branch_game(
+                self._path(body.get("run"), "run"), int(body.get("turn") or 0),
+                label=body.get("label") or None,
+            )
+        if path == "/api/batch/start":
+            return admin.start_batch(
+                self._path(body.get("target"), "target"),
+                repeat=int(body.get("repeat") or 0),
+                name=str(body.get("name") or ""),
+                turns=int(body["turns"]) if body.get("turns") else None,
+                concurrency=int(body.get("concurrency") or 4),
+                confirm=bool(body.get("confirm")),
+            )
+        if path == "/api/batch/stop":
+            return admin.stop_batch(str(body.get("id") or ""))
+        if path in ("/api/keys", "/api/keys/remove", "/api/keys/test"):
+            from . import keys
+
+            # Keys are only handled when the server listens on this machine
+            # alone: on a shared network anyone could spend on them.
+            if not self._local():
+                raise LiveError(
+                    "API keys can only be managed when the server listens on this "
+                    "computer alone (the default --host 127.0.0.1)."
+                )
+            provider = str(body.get("provider") or "")
+            if path == "/api/keys":
+                return {"keys": keys.set_key(provider, str(body.get("key") or ""), bool(body.get("remember")))}
+            if path == "/api/keys/remove":
+                return {"keys": keys.remove_key(provider)}
+            return keys.check_key(provider)
+        # Model calls: background jobs, one action per game at a time.
+        if path == "/api/inject":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            params = dict(
+                event_id=body.get("event_id") or None,
+                title=body.get("title") or None,
+                description=body.get("description") or None,
+                rewrite_options=bool(body.get("rewrite_options", True)),
+            )
+            return {"job": _game_job("inject", run, lambda log: admin.add_event(run, turn, llm_client=LLM_CLIENT, log=log, **params))}
+        if path == "/api/inject/remove":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            event_id = str(body.get("event_id") or "")
+            rewrite = bool(body.get("rewrite_options", True))
+            return {"job": _game_job("inject", run, lambda log: admin.remove_event(run, turn, event_id, rewrite_options=rewrite, llm_client=LLM_CLIENT, log=log))}
+        if path == "/api/rewrite-options":
+            run = self._path(body.get("run"), "run")
+            turn = int(body.get("turn") or 0)
+            actors = body.get("actors") or None
+            if actors is not None and not isinstance(actors, list):
+                raise LiveError("'actors' must be a list.")
+            return {"job": _game_job("rewrite", run, lambda log: admin.rewrite_options(run, turn, actors=actors, llm_client=LLM_CLIENT, log=log))}
+        if path == "/api/dry-run":
+            target = self._path(body.get("target"), "target")
+            humans = body.get("human_actors")
+            if not isinstance(humans, list):
+                raise LiveError("'human_actors' must be a list.")
+            llm_actors_for(target, humans)  # validates before the job starts
+            params = dict(
+                human_actors=[str(h) for h in humans],
+                max_options=int(body.get("max_options") or 6),
+                strategy=str(body.get("strategy") or "direct"),
+                overrides=body.get("overrides") or None,
+                turns=int(body["turns"]) if body.get("turns") else None,
+            )
+            return {"job": submit_job("dry-run", lambda log: admin.dry_run(target, log=log, **params))}
+        raise LiveError("Not found.")
+
+
+ADMIN_GET = {"/api/stamp", "/api/estimate", "/api/game-events", "/api/debrief", "/api/archive", "/api/keys"}
+ADMIN_POST = {
+    "/api/keys", "/api/keys/remove", "/api/keys/test",
+    "/api/run-meta", "/api/undo", "/api/branch", "/api/batch/start", "/api/batch/stop",
+    "/api/inject", "/api/inject/remove", "/api/rewrite-options", "/api/dry-run",
+}
+
+
+def _game_job(kind: str, run: str, fn: Callable[[Callable[[str], None]], dict[str, Any]]) -> str:
+    """A background job holding the game's lock, like prepare does."""
+
+    def work(log: Callable[[str], None]) -> dict[str, Any]:
+        lock = _run_lock(f"prepare:{run}")
+        if not lock.acquire(blocking=False):
+            raise LiveError("An action for this game is already running – wait for it.")
+        try:
+            return fn(log)
+        finally:
+            lock.release()
+
+    return submit_job(kind, work)
 
 
 def _require(value: Optional[str], name: str) -> str:
@@ -533,9 +1204,16 @@ def _locked_resolve(
     lock = _run_lock(lock_key)
     if not lock.acquire(blocking=False):
         raise LiveError("An action for this turn is already running – wait for it.")
+    # Facilitator tools (undo, events, rewritten options) hold the game's own
+    # lock; a resolve must not run alongside them.
+    game_lock = _run_lock(f"prepare:{run}")
+    if not game_lock.acquire(blocking=False):
+        lock.release()
+        raise LiveError("An action for this game is already running – wait for it.")
     try:
         return resolve_turn(run, turn, picks, model=model, log=log)
     finally:
+        game_lock.release()
         lock.release()
 
 
@@ -543,6 +1221,10 @@ def create_server(
     port: int = 8000, host: str = "127.0.0.1", scenarios_dir: Optional[Path] = None
 ) -> HTTPServer:
     """Build (not yet serve) the facilitator server; tests use port 0."""
+    _install_stdout_capture()
+    from .keys import load_saved_keys
+
+    load_saved_keys()
     server = HTTPServer((host, port), FacilitatorHandler)
     server.scenarios_dir = scenarios_root(scenarios_dir)  # type: ignore[attr-defined]
     return server
@@ -551,361 +1233,27 @@ def create_server(
 def main(argv: Optional[list[str]] = None) -> int:
     """Entry point: `python -m scenario_lab.facilitator`."""
     parser = argparse.ArgumentParser(
-        description="Facilitator web UI for live workshop games (localhost only)."
+        description="Web UI for live Scenario Lab games (localhost only)."
     )
     parser.add_argument("--port", type=int, default=8000)
     parser.add_argument("--host", type=str, default="127.0.0.1")
     parser.add_argument("--scenarios", type=Path, default=None)
     args = parser.parse_args(argv)
+    try:  # same as the CLI: a .env in the working folder supplies keys
+        from dotenv import load_dotenv
+
+        load_dotenv()
+    except ImportError:
+        pass
     server = create_server(args.port, args.host, args.scenarios)
     url = f"http://{args.host}:{server.server_port}/"
-    print(f"Facilitator UI: {url}")
-    print("Open it in a browser – leave this running for the whole workshop.")
+    print(f"Scenario Lab live games: {url}")
+    print("Open it in a browser – leave this running for the whole game.")
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
     return 0
-
-
-# ---------------------------------------------------------------------------
-# Frontend: single self-contained page (no build step, no external assets).
-# Setup wizard -> turn view (briefing + per-team picks) -> print stylesheets.
-# ---------------------------------------------------------------------------
-
-INDEX_HTML = """<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Scenario Lab – Workshop Facilitator</title>
-<style>
-:root { color-scheme: light; }
-body { font-family: system-ui, -apple-system, sans-serif; margin: 0; background: #f4f4f2; color: #222; }
-header { background: #1d2a3a; color: #fff; padding: 12px 20px; }
-header h1 { font-size: 18px; margin: 0; font-weight: 600; }
-header p { margin: 2px 0 0; font-size: 13px; opacity: .8; }
-main { max-width: 960px; margin: 0 auto; padding: 20px; }
-.card { background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); }
-.card h2 { margin-top: 0; font-size: 17px; }
-button { background: #1d2a3a; color: #fff; border: 0; border-radius: 6px; padding: 9px 18px; font-size: 14px; cursor: pointer; }
-button:disabled { opacity: .45; cursor: default; }
-button.secondary { background: #e3e6ea; color: #222; }
-select, input[type=text], input[type=number], textarea { font-size: 14px; padding: 7px 9px; border: 1px solid #c9cdd3; border-radius: 6px; width: 100%; box-sizing: border-box; }
-label { font-size: 13px; font-weight: 600; display: block; margin: 10px 0 4px; }
-.row { display: flex; gap: 12px; flex-wrap: wrap; }
-.row > div { flex: 1; min-width: 150px; }
-.option { border: 1px solid #dfe3e8; border-radius: 6px; padding: 8px 10px; margin: 6px 0; cursor: pointer; }
-.option:hover { border-color: #1d2a3a; }
-.option.selected { border-color: #1d2a3a; background: #eef3f8; }
-.option .t { font-weight: 600; font-size: 14px; }
-.option .d { font-size: 13px; color: #444; margin-top: 3px; white-space: pre-wrap; }
-.joblog { background: #101820; color: #c8e6c9; border-radius: 6px; padding: 10px 12px; font-family: monospace; font-size: 12.5px; white-space: pre-wrap; }
-.err { background: #fdecea; color: #8d1a1a; border-radius: 6px; padding: 10px 12px; font-size: 14px; }
-.warn { background: #fff7e0; color: #6b5300; border-radius: 6px; padding: 10px 12px; font-size: 13.5px; }
-.briefing { font-size: 14.5px; line-height: 1.55; }
-.briefing table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
-.briefing th, .briefing td { border: 1px solid #cfd4da; padding: 5px 8px; text-align: left; }
-.hidden { display: none !important; }
-.team-head { display: flex; justify-content: space-between; align-items: baseline; }
-.team-head span { font-size: 12.5px; color: #666; }
-#print-area { display: none; }
-@media print {
-  header, main, .no-print { display: none !important; }
-  #print-area { display: block !important; }
-  .sheet { page-break-after: always; }
-  .sheet h1 { font-size: 20px; }
-  .sheet h2 { font-size: 16px; margin-bottom: 4px; }
-  .sheet p, .sheet li { font-size: 13px; }
-}
-</style>
-</head>
-<body>
-<header><h1>Scenario Lab – Workshop Facilitator</h1><p>No terminal needed: prepare menus, collect picks, resolve, print.</p></header>
-<main>
-<section id="screen-setup" class="card">
-  <h2>1. Game</h2>
-  <label for="sel-scenario">Scenario</label>
-  <select id="sel-scenario"></select>
-  <div id="hygiene"></div>
-  <label for="sel-run">Game</label>
-  <select id="sel-run"></select>
-  <div class="row">
-    <div><label for="inp-maxopts">Options per team (max)</label><input id="inp-maxopts" type="number" value="6" min="1"></div>
-    <div><label for="sel-strategy">Menu strategy</label><select id="sel-strategy"><option value="direct">direct (fast)</option><option value="sample-distill">sample-distill (faithful, slower)</option></select></div>
-    <div><label for="inp-lang">Handout language (blank = scenario default)</label><input id="inp-lang" type="text" placeholder="e.g. German, Swedish"></div>
-  </div>
-  <p style="margin-top:14px"><button id="btn-new">Start new game</button>
-  <button id="btn-open" class="secondary">Open selected game</button></p>
-  <div id="setup-msg"></div>
-</section>
-<section id="screen-turn" class="card hidden">
-  <h2 id="turn-title">Turn</h2>
-  <div id="turn-nav" class="no-print" style="margin-bottom:10px"></div>
-  <div id="briefing" class="briefing"></div>
-  <div id="menus"></div>
-  <div id="turn-msg"></div>
-  <p class="no-print"><button id="btn-resolve">Resolve this turn</button>
-  <button id="btn-print" class="secondary">Print handouts</button></p>
-  <div id="confirm-box" class="hidden">
-    <h3>Confirm picks</h3>
-    <div id="confirm-list"></div>
-    <p><button id="btn-confirm">Confirm and resolve</button>
-    <button id="btn-back" class="secondary">Back to editing</button></p>
-  </div>
-</section>
-<section id="screen-job" class="card hidden">
-  <h2 id="job-title">Working…</h2>
-  <div id="job-log" class="joblog"></div>
-</section>
-</main>
-<div id="print-area"></div>
-<script>
-"use strict";
-const $ = (id) => document.getElementById(id);
-const state = { runDir: null, game: null, turn: null, turnData: null, picks: {} };
-
-async function api(path, opts) {
-  const r = await fetch(path, opts);
-  const data = await r.json();
-  if (!r.ok) throw new Error(data.error || ("HTTP " + r.status));
-  return data;
-}
-function esc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
-}
-/* Minimal markdown renderer: headings, tables, lists, bold, code. Enough for
-   briefings; menus render from structured JSON instead. */
-function md(src) {
-  const lines = String(src || "").split("\\n");
-  let out = "", inList = false, inTable = false;
-  const inline = (t) => esc(t)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\\*\\*([^*]+)\\*\\*/g, "<strong>$1</strong>");
-  const closeList = () => { if (inList) { out += "</ul>"; inList = false; } };
-  const closeTable = () => { if (inTable) { out += "</tbody></table>"; inTable = false; } };
-  for (const line of lines) {
-    const cells = line.trim().split("|").map((c) => c.trim());
-    if (line.trim().startsWith("|") && line.trim().endsWith("|")) {
-      const body = cells.slice(1, -1);
-      if (body.every((c) => /^:?-{2,}:?$/.test(c))) continue; // separator row
-      if (!inTable) { closeList(); out += "<table><tbody>"; inTable = true; }
-      out += "<tr>" + body.map((c) => "<td>" + inline(c) + "</td>").join("") + "</tr>";
-      continue;
-    }
-    closeTable();
-    let m;
-    if ((m = line.match(/^(#{1,3})\\s+(.*)/))) {
-      closeList();
-      const lvl = m[1].length + 1;
-      out += "<h" + lvl + ">" + inline(m[2]) + "</h" + lvl + ">";
-    } else if (/^\\s*[-*]\\s+/.test(line)) {
-      if (!inList) { out += "<ul>"; inList = true; }
-      out += "<li>" + inline(line.replace(/^\\s*[-*]\\s+/, "")) + "</li>";
-    } else if (line.trim() === "") {
-      closeList();
-    } else {
-      closeList();
-      out += "<p>" + inline(line) + "</p>";
-    }
-  }
-  closeList(); closeTable();
-  return out;
-}
-
-async function loadScenarios() {
-  const data = await api("/api/scenarios");
-  const sel = $("sel-scenario");
-  sel.innerHTML = data.scenarios.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
-  if (!data.scenarios.length) {
-    $("setup-msg").innerHTML = '<div class="err">No live-ready scenarios found. A scenario becomes live-ready by declaring a <code>workshop:</code> block in scenario.yaml.</div>';
-    return;
-  }
-  await loadRuns();
-}
-async function loadRuns() {
-  const sid = $("sel-scenario").value;
-  const [runs, hyg] = await Promise.all([
-    api("/api/runs?scenario=" + encodeURIComponent(sid)),
-    api("/api/hygiene?scenario=" + encodeURIComponent(sid)),
-  ]);
-  $("hygiene").innerHTML = hyg.warnings.length
-    ? '<div class="warn" style="margin-top:8px">Model notes: ' + hyg.warnings.map(esc).join(" ") + "</div>"
-    : "";
-  const sel = $("sel-run");
-  sel.innerHTML = runs.runs.map((r) => {
-    const s = r.pending_turn != null ? ` – turn ${r.pending_turn} menus ready`
-      : (r.completed_turns != null ? ` – ${r.completed_turns} turn(s) complete` : "");
-    return `<option value="${esc(r.run_dir)}">${esc(r.name)}${esc(s)}</option>`;
-  }).join("") || '<option value="">(no games yet – start a new one)</option>';
-}
-async function pollJob(jobId, title, onDone) {
-  $("screen-setup").classList.add("hidden");
-  $("screen-turn").classList.add("hidden");
-  $("screen-job").classList.remove("hidden");
-  $("job-title").textContent = title;
-  for (;;) {
-    await new Promise((r) => setTimeout(r, 1000));
-    const job = await api("/api/job?id=" + encodeURIComponent(jobId));
-    $("job-log").textContent = job.log.join("\\n");
-    if (job.status === "done") { onDone(job.result); return; }
-    if (job.status === "error") {
-      $("job-log").outerHTML = '<div class="err">' + esc(job.error) + '</div>';
-      const b = document.createElement("button");
-      b.textContent = "Back";
-      b.onclick = () => location.reload();
-      $("screen-job").appendChild(b);
-      return;
-    }
-  }
-}
-async function openGame(runDir, turn) {
-  const game = await api("/api/game?run=" + encodeURIComponent(runDir));
-  state.runDir = runDir; state.game = game;
-  const t = turn || game.pending_turn || (game.completed_turns != null ? game.completed_turns + 1 : 1);
-  await showTurn(Math.min(t, game.max_turns));
-}
-async function showTurn(n) {
-  const data = await api("/api/turn?run=" + encodeURIComponent(state.runDir) + "&turn=" + n);
-  state.turn = n; state.turnData = data; state.picks = {};
-  $("screen-setup").classList.add("hidden");
-  $("screen-job").classList.add("hidden");
-  $("screen-turn").classList.remove("hidden");
-  $("turn-msg").innerHTML = "";
-  $("confirm-box").classList.add("hidden");
-  $("turn-title").textContent = `Turn ${n} of ${state.game.max_turns} – ${state.game.name}`;
-  const nav = state.game.turns.map((t) =>
-    `<button class="secondary" data-turn="${t.turn}" ${t.turn === n ? "disabled" : ""}>${t.turn}${t.resolved ? " ✓" : (t.has_menus ? " …" : "")}</button>`
-  ).join(" ");
-  $("turn-nav").innerHTML = nav || "";
-  $("turn-nav").querySelectorAll("button[data-turn]").forEach((b) =>
-    b.addEventListener("click", () => showTurn(Number(b.dataset.turn))));
-  $("briefing").innerHTML = md(data.briefing_md);
-  const box = $("menus");
-  if (!data.menus) {
-    box.innerHTML = data.resolved
-      ? "<p><em>This turn is resolved; its menus were superseded by the next turn.</em></p>"
-      : '<div class="err">No menus for this turn yet. <button id="btn-prep" class="secondary">Prepare menus now</button></div>';
-    const prep = $("btn-prep");
-    if (prep) prep.onclick = prepareCurrent;
-    return;
-  }
-  box.innerHTML = "";
-  for (const aid of Object.keys(data.menus)) {
-    const m = data.menus[aid];
-    const div = document.createElement("div");
-    div.innerHTML = `<div class="team-head"><h3>${esc(m.actor_name)}</h3><span>choose exactly one</span></div>`;
-    m.options.forEach((o) => {
-      const d = document.createElement("div");
-      d.className = "option";
-      d.innerHTML = `<div class="t">${o.index}. ${esc(o.title)}</div><div class="d">${esc(o.text)}</div>`;
-      d.addEventListener("click", () => {
-        state.picks[aid] = String(o.index);
-        div.querySelectorAll(".option").forEach((x) => x.classList.remove("selected"));
-        d.classList.add("selected");
-        const free = div.querySelector("textarea");
-        if (free) free.value = "";
-      });
-      div.appendChild(d);
-    });
-    div.insertAdjacentHTML("beforeend",
-      `<label>Or your own wording (overrides the selected option)</label><textarea rows="2" data-free="${esc(aid)}" placeholder="Free-text move…"></textarea>`);
-    box.appendChild(div);
-  }
-  box.querySelectorAll("textarea[data-free]").forEach((t) =>
-    t.addEventListener("input", () => {
-      const aid = t.dataset.free;
-      if (t.value.trim()) {
-        state.picks[aid] = t.value;
-        t.closest("div").parentElement.querySelectorAll(".option").forEach((x) => x.classList.remove("selected"));
-      } else if (/^\\d+$/.test(state.picks[aid] || "")) {
-        // keep an earlier radio choice if the box is cleared
-      } else {
-        delete state.picks[aid];
-      }
-    }));
-}
-function prepareOverrides() {
-  const lang = $("inp-lang").value.trim();
-  return lang ? ["output_language=" + lang] : null;
-}
-async function prepareCurrent() {
-  const body = { target: state ? state.runDir : null, turn: state ? state.turn : 1,
-    max_options: Number($("inp-maxopts").value) || 6, strategy: $("sel-strategy").value,
-    overrides: prepareOverrides() };
-  const { job } = await api("/api/prepare", { method: "POST", body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Preparing menus – the teams can stretch their legs…", (res) => openGame(res.run_dir, res.turn));
-}
-function collectPicks() {
-  const picks = {};
-  for (const aid of Object.keys(state.turnData.menus)) {
-    const v = (state.picks[aid] || "").trim();
-    if (v) picks[aid] = v;
-  }
-  return picks;
-}
-$("btn-resolve").addEventListener("click", () => {
-  const picks = collectPicks();
-  const missing = Object.keys(state.turnData.menus).filter((a) => !picks[a]);
-  if (missing.length) {
-    $("turn-msg").innerHTML = '<div class="err">Missing picks for: ' + missing.map(esc).join(", ") + ".</div>";
-    return;
-  }
-  $("confirm-list").innerHTML = Object.keys(state.turnData.menus).map((a) => {
-    const m = state.turnData.menus[a];
-    const v = picks[a];
-    const label = /^\\d+$/.test(v)
-      ? `option ${v} (${esc((m.options.find((o) => String(o.index) === v) || {}).title || "")})`
-      : "free text: " + esc(v);
-    return `<p><strong>${esc(m.actor_name)}:</strong> ${label}</p>`;
-  }).join("");
-  $("confirm-box").classList.remove("hidden");
-  $("confirm-box").scrollIntoView();
-});
-$("btn-back").addEventListener("click", () => $("confirm-box").classList.add("hidden"));
-$("btn-confirm").addEventListener("click", async () => {
-  $("confirm-box").classList.add("hidden");
-  const { job } = await api("/api/resolve", { method: "POST",
-    body: JSON.stringify({ run: state.runDir, turn: state.turn, picks: collectPicks() }),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Resolving the turn (waiting for the model)…", (res) => {
-    const ev = res.events.length ? "Events: " + res.events.join(", ") : "No events.";
-    alert(`Turn ${res.turn} (${res.time_period}) resolved. ${ev}`);
-    openGame(res.run_dir, res.game.pending_turn || res.turn + 1);
-  });
-});
-$("btn-print").addEventListener("click", () => {
-  const d = state.turnData;
-  let h = `<div class="sheet"><h1>Briefing – turn ${d.turn}</h1>${md(d.briefing_md)}</div>`;
-  if (d.menus) for (const aid of Object.keys(d.menus)) {
-    const m = d.menus[aid];
-    h += `<div class="sheet"><h1>${esc(m.actor_name)} – turn ${d.turn}</h1><p>Choose exactly ONE option.</p>` +
-      m.options.map((o) => `<h2>${o.index}. ${esc(o.title)}</h2><p>${esc(o.text).replace(/\\n/g, "<br>")}</p>`).join("") + "</div>";
-  }
-  $("print-area").innerHTML = h;
-  window.print();
-});
-$("btn-new").addEventListener("click", async () => {
-  const body = { target: $("sel-scenario").value, turn: 1,
-    max_options: Number($("inp-maxopts").value) || 6, strategy: $("sel-strategy").value,
-    overrides: prepareOverrides() };
-  const { job } = await api("/api/prepare", { method: "POST", body: JSON.stringify(body),
-    headers: { "Content-Type": "application/json" } });
-  await pollJob(job, "Starting a new game (waiting for the model)…", (res) => openGame(res.run_dir, res.turn));
-});
-$("btn-open").addEventListener("click", async () => {
-  const run = $("sel-run").value;
-  if (!run) return;
-  await openGame(run);
-});
-$("sel-scenario").addEventListener("change", loadRuns);
-loadScenarios().catch((e) => {
-  $("setup-msg").innerHTML = '<div class="err">' + esc(e.message) + "</div>";
-});
-</script>
-</body>
-</html>"""
 
 
 if __name__ == "__main__":

@@ -1260,3 +1260,184 @@ def test_artifact_names_a_missing_section_as_a_fault(store: Store):
 def test_self_test_passes():
     """The `--self-test` the design asks for from the first commit."""
     assert self_test() == 0
+
+
+# ---------------------------------------------------------------------------
+# store.info: rich per-record prose for templates
+# ---------------------------------------------------------------------------
+
+
+def _informed_schema() -> StoreSchema:
+    schema = parse_store_schema(
+        {
+            "measures": {
+                "scope": "actor",
+                "info_file": "measures-info.md",
+                "columns": {
+                    "id": {"owner": "system"},
+                    "name": {"owner": "actor", "required": True},
+                },
+            },
+            "plain": {
+                "scope": "actor",
+                "columns": {
+                    "id": {"owner": "system"},
+                    "name": {"owner": "actor", "required": True},
+                },
+            },
+        }
+    )
+    schema.tables["measures"].info_sections = {
+        "M1": "A large build-out with reference costs."
+    }
+    return schema
+
+
+def test_store_info_renders_record_slice():
+    view = StoreView(Store(_informed_schema()))
+    assert view.info("measures", "M1") == "A large build-out with reference costs."
+    assert view.info("measures", "m1") == "A large build-out with reference costs."
+    assert view.info("measures", "M9") == ""
+
+
+def test_store_info_rejects_missing_table_and_file():
+    from scenario_lab.store import StoreSchemaError
+
+    view = StoreView(Store(_informed_schema()))
+    with pytest.raises(StoreSchemaError):
+        view.info("ghost", "M1")
+    with pytest.raises(StoreSchemaError):
+        view.info("plain", "M1")
+
+
+def test_store_info_reference_validation():
+    from scenario_lab.store import check_store_references
+
+    schema = _informed_schema()
+    errors, _ = check_store_references(
+        schema, "{{ store.info('measures', 'M1') }}", "t"
+    )
+    assert errors == []
+    errors, _ = check_store_references(schema, "{{ store.info('ghost', 'M1') }}", "t")
+    assert len(errors) == 1
+    errors, _ = check_store_references(schema, "{{ store.info('plain', 'M1') }}", "t")
+    assert len(errors) == 1
+    errors, _ = check_store_references(schema, "{{ store.info('measures') }}", "t")
+    assert len(errors) == 1
+    # A loop variable as the record is the natural way to describe every
+    # record, and is accepted (it cannot be checked before rendering).
+    errors, _ = check_store_references(
+        schema,
+        "{% for m in ids %}{{ store.info('measures', m) }}{% endfor %}",
+        "t",
+    )
+    assert errors == []
+    errors, _ = check_store_references(
+        schema, "{{ store.info('measures', record.id) }}", "t"
+    )
+    assert errors == []
+
+
+def test_store_info_renders_from_a_loop_in_the_sandbox():
+    """A loop variable reaches store.info through the sandboxed renderer."""
+    from jinja2.sandbox import SandboxedEnvironment
+
+    view = StoreView(Store(_informed_schema()))
+    template = SandboxedEnvironment().from_string(
+        "{% for rid in ids %}{{ rid }}: {{ store.info('measures', rid) }}|{% endfor %}"
+    )
+    assert template.render(store=view, ids=["M1", "M9"]) == (
+        "M1: A large build-out with reference costs.|M9: |"
+    )
+
+
+def test_read_table_history_orders_turns_numerically(tmp_path):
+    """turn-100 sorts after turn-10, not between turn-10 and turn-11."""
+    from scenario_lab.store import read_table_history
+
+    run_dir = tmp_path / "run-01"
+    run_dir.mkdir()
+    (run_dir / "config.json").write_text(json.dumps({"actors": ["a"]}))
+    for turn in (9, 10, 11, 100):
+        turn_dir = run_dir / f"turn-{turn:02d}"
+        turn_dir.mkdir()
+        (turn_dir / "4-world-store.json").write_text(json.dumps({
+            "records": [{
+                "table": "measures", "id": "M1",
+                "fields": {"level": turn}, "derived": {},
+                "removed_turn": None,
+            }],
+        }))
+    series = read_table_history(run_dir, "measures", "M1", "level")
+    assert [(s["turn"], s["value"]) for s in series] == [
+        (9, 9), (10, 10), (11, 11), (100, 100),
+    ]
+
+
+# --- records() and verbatim ------------------------------------------------
+
+
+def _notes_store(**text_options):
+    from scenario_lab.store import Store, StoreCommand, parse_store_schema
+
+    store = Store(parse_store_schema({"notes": {"scope": "actor", "columns": {
+        "id": {"owner": "system", "type": "text"},
+        "kind": {"owner": "actor", "type": "text"},
+        "text": {"owner": "actor", "type": "text", **text_options},
+        "since": {"owner": "system", "type": "turn"},
+    }}}))
+    for actor_id, kind in (("us", "a"), ("china", "a"), ("us", "b")):
+        store.apply(StoreCommand(
+            kind="add", table="notes",
+            assignments={"kind": kind, "text": '"Run" means X.\n\n(1) It ends here.'},
+        ), actor_id, 3)
+    return store
+
+
+def test_records_are_data_with_every_column_and_the_writer():
+    from scenario_lab.store import StoreView
+
+    first = StoreView(_notes_store(verbatim=True)).records("notes")[0]
+    assert first == {
+        "actor": "us", "id": "N1", "kind": "a", "since": 3,
+        "text": '"Run" means X.\n\n(1) It ends here.',
+    }
+
+
+def test_records_follow_scope_and_filter():
+    from scenario_lab.store import StoreView
+
+    view = StoreView(_notes_store(), "us")
+    assert [r["id"] for r in view.records("notes")] == ["N1", "N3"]
+    assert [r["id"] for r in view.actor(None).records("notes", kind="a")] == ["N1", "N2"]
+
+
+def test_text_is_stripped_of_decoration_unless_verbatim():
+    from scenario_lab.store import StoreView
+
+    plain = StoreView(_notes_store()).records("notes")[0]["text"]
+    assert plain.startswith("Run") and plain.endswith("here")
+
+
+def test_verbatim_is_for_written_text_and_survives_inheritance():
+    import pytest
+
+    from scenario_lab.loader import _store_schema_to_yaml
+    from scenario_lab.store import StoreSchemaError, parse_store_schema
+
+    schema = _notes_store(verbatim=True).schema
+    assert parse_store_schema(_store_schema_to_yaml(schema)).tables["notes"].columns["text"].verbatim
+    with pytest.raises(StoreSchemaError):
+        parse_store_schema({"n": {"columns": {
+            "id": {"owner": "system"}, "x": {"owner": "actor", "type": "number", "verbatim": True},
+        }}})
+
+
+def test_records_references_are_validated():
+    from scenario_lab.store import check_store_references
+
+    schema = _notes_store().schema
+    good = "{% for n in store.actor(none).records('notes', kind='a') %}{% endfor %}"
+    assert check_store_references(schema, good, "x") == ([], [])
+    assert check_store_references(schema, "{{ store.records('nots') }}", "x")[0]
+    assert check_store_references(schema, "{{ store.actor(none).records('notes', knd='a') }}", "x")[0]

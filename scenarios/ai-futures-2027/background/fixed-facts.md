@@ -1,0 +1,3 @@
+- The scenario starts in January 2027. Each turn is six months.
+- Northlight and Vantage are US frontier AI companies; Tianqiao is a Chinese frontier AI company. Other companies exist but are not at the frontier.
+- Northlight, Vantage and Tianqiao are fictional; the governments and institutions are real.

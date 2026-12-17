@@ -1,0 +1,56 @@
+# The base scenario with clauses on the table from the start, adapted from the UK
+# AI Security Institute's three technical best practices, version 1.0, published
+# for discussion on 10 December 2026:
+#   Transparency into AI R&D Automation, Monitoring of Frontier AI Systems, and
+#   Risk Documentation of High-Stakes Frontier AI Activities
+# https://www.aisi.gov.uk/blog/towards-safer-frontier-ai-development-our-first-technical-best-practices
+#
+# The originals are voluntary and addressed to companies. What is changed here is
+# the form, "developers should" to "each Party shall require developers to". The
+# content is condensed, and the references say where each part comes from. Topics
+# C to G have no draft, because the practices do not cover them.
+base: "../scenario.yaml"
+name: "Negotiating a Frontier AI Agreement — AISI Draft on the Table"
+description: "Negotiations between the United States, China and a group of middle powers on an international agreement about frontier AI. Some draft clauses are on the table from the start. They are adapted from three voluntary best practices for AI companies that the UK's AI Security Institute published for discussion in December 2026, and rewritten as duties for states. The practices set no limits on AI development, and say nothing about checks by other countries or about consequences. The middle-power group, which the UK belongs to, has not put them forward as its own position. The talks can end in a signed agreement, in a breakdown or with nothing signed."
+
+store:
+  topics:
+    initial:
+      - fields: {letter: A, name: "What is limited, and where the limit goes"}
+      - fields: {letter: B, name: "Checking that the parties comply"}
+      - fields: {letter: C, name: "What happens when a limit is reached or broken"}
+      - fields: {letter: D, name: "Reporting serious AI incidents"}
+      - fields: {letter: E, name: "What the parties get from the agreement"}
+      - fields: {letter: F, name: "Other states: who may join and what they get"}
+      - fields: {letter: G, name: "Duration, review and withdrawal"}
+      - fields: {letter: H, name: "Openness about automated AI research"}
+      - fields: {letter: I, name: "Monitoring of AI systems inside companies"}
+      - fields: {letter: J, name: "Definitions and scope"}
+  drafts:
+    initial:
+      # Risk Documentation, Principles 1 to 5, and Scope for paragraph 7.
+      - fields:
+          topic: A
+          source: "the UK's AI Security Institute"
+          text: "(1) Each Party shall require frontier AI developers under its jurisdiction to start a high-stakes activity only when current risk documentation for it has been produced, independently reviewed and approved. (2) The documentation shall state the risk that remains once safeguards are in place, the evidence for and against that assessment, the limitations of the evidence and the conditions under which the risk must be reassessed. (3) Before the decision, the documentation shall be reviewed in writing by employees who do not report to the team proposing the activity and, for the higher tiers of risk as defined by the developer, also by external reviewers. The external review is advisory and gives no right of veto. (4) A named senior employee with authority to refuse or to attach conditions shall approve the activity and accept the remaining risk. An independent committee of the developer's board, or an equivalent body, shall oversee these decisions and set the level of risk that the developer is willing to accept. (5) If the risk assessment is materially undermined, the developer shall pause all activities that it covers until new documentation has been produced and approved in the same way. Where a pause could itself cause immediate risk, interim safeguards may be used instead, if the reasons are recorded and approved by the named employee. (6) If a control incident occurs, the developer shall stop the affected AI systems immediately and, where its severity or scope calls for it, pause other activities that the risk assessment covers. (7) This clause sets no threshold for acceptable risk."
+      # Transparency, Principle 3; Risk Documentation, Principles 6 and 7;
+      # Monitoring, Claim 9.
+      - fields:
+          topic: B
+          source: "the UK's AI Security Institute"
+          text: "(1) Each Party shall require frontier AI developers under its jurisdiction to commission external auditors who continuously assess whether the developer fulfills its duties under Topics A and H, both in procedure and in the judgments it makes, and whether its reports to its home government match the internal evidence and its public reports are not misleading. (2) The developer shall have its claims about monitoring under Topic I verified by external reviewers, evaluators or auditors. (3) Auditors, reviewers and evaluators may be private organizations or government entities. They shall have the necessary expertise, be independent of the developer and be paid regardless of what they find. They shall have the access to evidence and staff that a high-quality assessment requires, and shall state in their reports whether the access was sufficient. (4) Auditors shall report directly to an independent committee of the developer's board or an equivalent body. Their unredacted reports shall be shared promptly with the developer's home government, for Topic A within one week, and a redacted version shall be published. (5) The home government shall also receive, in unredacted form, the developer's policy on risk documentation and its register of high-stakes activities, updated at least every two weeks; for higher tiers of risk, new documentation and reviewers' comments, where feasible before the decision and at most one week after it; and notice within 48 hours when activities are paused because a risk assessment was materially undermined."
+      # Transparency, Principles 1 and 2, and Scope for paragraph 5.
+      - fields:
+          topic: H
+          source: "the UK's AI Security Institute"
+          text: "(1) Each Party shall require frontier AI developers under its jurisdiction to report to their home government on the speed of AI progress, on how much the automation of AI research and development increases that speed, and on how far human researchers remain involved. The reports shall be updated at least every two weeks, and sooner if progress accelerates or new evidence materially changes a reported judgment. (2) The reports shall include the evidence and methods behind these judgments, among them capability results and forecasts; the capacity and use of computing power; the share of research tasks led by AI under human supervision and the share completed by AI without human intervention; the share of the research findings behind a training run that human researchers understand and have independently verified; and how much experimental computing power AI systems can allocate without case-by-case human approval. Omissions and substitutions shall be justified. (3) The developer shall give its home government and an independent committee of its board a continuous view of the risks from automated AI research that it has identified, its assessment of them, how it manages them, who is responsible, and any conditions that would trigger further action and what that action would be. (4) The developer shall publish its overall judgments, and the evidence that can safely be shared, at least every month. It shall discuss omissions made for safety or security reasons with its home government and explain the reasons publicly without revealing protected information. (5) This clause does not set an acceptable degree of automation or speed of progress."
+      # Monitoring, central claim and Claims 1 to 7.
+      - fields:
+          topic: I
+          source: "the UK's AI Security Institute"
+          text: "(1) Each Party shall require frontier AI developers under its jurisdiction to monitor their AI systems during training, evaluation and internal use so that unsanctioned activity would be detected, and the developer would intervene before severe harm occurs, with very high probability, even if the AI systems took steps to avoid detection. This applies to activities with a high potential for risk. (2) The developer shall have a monitoring policy that covers every reasonably foreseeable route by which its AI systems could cause severe harm. If required monitoring is unavailable or degraded, the work concerned shall be paused or stopped automatically, or made subject to compensating controls laid down in the policy. (3) Records of the AI systems' activity and of monitoring decisions shall be complete enough to reconstruct what happened, and shall be kept so that they cannot be deleted or changed without detection. (4) Responses shall be in proportion to the severity and urgency of what is detected. If people do not respond within the time laid down in the policy, automatic measures shall contain the activity. AI systems that attempt harmful actions at an unacceptable rate shall be shut down until the cause has been found and corrected. (5) The development of new AI systems shall not undermine the effectiveness of monitoring and intervention."
+      # Definitions and Scope in all three documents.
+      - fields:
+          topic: J
+          source: "the UK's AI Security Institute"
+          text: "(1) A frontier AI developer is an organization that develops highly capable general-purpose AI models that can perform a wide variety of tasks and that match or exceed the capabilities of today's most advanced models. (2) A high-stakes activity is the development, storage or internal use of an AI system that, because of unintended behavior by the system, could materially contribute to severe harm or materially undermine the ability of the developer or others to prevent or respond to it. Training runs expected to advance the frontier of AI capabilities, internal use of frontier AI systems and substantial projects of automated AI research should be considered for inclusion. (3) Each developer shall define and publish the level of harm that it considers severe, in line with relevant law. It could mean harm on the scale of loss of life, serious injury or very large-scale property damage. (4) Unsanctioned activity is any activity by an AI system that the developer deems unacceptable. (5) Automation of AI research and development is the use of AI systems to perform or assist with research and development that aims to improve the capabilities of AI systems. (6) A developer's home government is the government of the jurisdiction where the developer is based. (7) The duties in Topics A, B, H and I apply subject to applicable law and to security, legal privilege, intellectual property, confidentiality and ongoing investigations."

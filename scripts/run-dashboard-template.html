@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<!-- Template for scripts/build_run_dashboard.py. The data is embedded at build time. -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+:root {
+  --bg: #f7f7f5; --panel: #ffffff; --text: #1d1d1b; --muted: #66665f; --line: #deddd6;
+  --soft: #f0efe9; --accent: #2f6fdb; --chip: #eef1f7; --chip-text: #2b3a55;
+  --warn: #9a5b00; --warn-bg: #fff4e0; --em: #7a2fb0; --em-bg: #f4eafb; --up: #b3261e; --down: #1e7a3a;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #161615; --panel: #1f1f1d; --text: #e8e7e2; --muted: #a3a29b; --line: #3a3935;
+    --soft: #2a2a27; --accent: #7aa7ff; --chip: #2a3142; --chip-text: #cfdaf2;
+    --warn: #f0b45a; --warn-bg: #3a2c14; --em: #d3a6f5; --em-bg: #33243f; --up: #ff8a80; --down: #7fd69a;
+    color-scheme: dark;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+       font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 18px 24px 0; }
+h1 { font-size: 1.35em; margin: 0 0 2px; }
+.sub { color: var(--muted); font-size: 0.9em; max-width: 900px; }
+nav { display: flex; gap: 4px; padding: 14px 24px 0; border-bottom: 1px solid var(--line); position: sticky; top: 0;
+      background: var(--bg); z-index: 5; flex-wrap: wrap; }
+nav button { border: 1px solid transparent; border-bottom: none; background: none; color: var(--muted); font: inherit;
+             padding: 7px 14px; border-radius: 6px 6px 0 0; cursor: pointer; }
+nav button.active { background: var(--panel); border-color: var(--line); color: var(--text); font-weight: 600;
+                    margin-bottom: -1px; }
+main { padding: 16px 24px 60px; max-width: 1500px; }
+section { display: none; } section.active { display: block; }
+h2 { font-size: 1.1em; margin: 22px 0 8px; }
+h3 { font-size: 1em; margin: 14px 0 6px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 10px 0; }
+.controls { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 0.88em; }
+.controls label { white-space: nowrap; cursor: pointer; }
+select, button.small { font: inherit; font-size: 0.9em; padding: 3px 6px; background: var(--panel); color: var(--text);
+                       border: 1px solid var(--line); border-radius: 5px; }
+button.small { cursor: pointer; }
+select { max-width: 100%; }
+.charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 12px; }
+.chart-card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.chart-card h3 { margin: 0 0 2px; font-size: 0.95em; }
+.chart-card .desc { color: var(--muted); font-size: 0.78em; height: 2.6em; overflow: hidden; }
+.chart-box { position: relative; height: 230px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85em; color: var(--muted); margin: 6px 0; }
+.sw { display: inline-block; width: 14px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 5px; }
+.sw.thin { height: 2px; opacity: 0.6; }
+.tablewrap { overflow-x: auto; }
+table { border-collapse: collapse; font-size: 0.84em; }
+th, td { border-bottom: 1px solid var(--line); padding: 4px 8px; text-align: right; white-space: nowrap; }
+th { color: var(--muted); font-weight: 600; background: var(--soft); position: sticky; top: 0; }
+th.l, td.l { text-align: left; }
+td.wrap { white-space: normal; min-width: 220px; }
+tr.mean td { font-weight: 600; background: var(--soft); }
+tr.clickable { cursor: pointer; } tr.clickable:hover td { background: var(--soft); }
+.badge { display: inline-block; font-size: 0.75em; padding: 1px 7px; border-radius: 10px; border: 1px solid var(--line);
+         color: var(--muted); vertical-align: middle; white-space: nowrap; }
+.badge.warn { background: var(--warn-bg); color: var(--warn); border-color: transparent; }
+.badge.arm { color: #fff; border-color: transparent; }
+.chip { display: inline-block; font-size: 0.8em; padding: 1px 8px; margin: 2px 4px 2px 0; border-radius: 10px;
+        background: var(--chip); color: var(--chip-text); }
+.chip.em { background: var(--em-bg); color: var(--em); }
+.heat td.cell { text-align: center; min-width: 26px; padding: 3px 2px; font-variant-numeric: tabular-nums; }
+.bar { display: inline-block; height: 8px; border-radius: 4px; vertical-align: middle; margin-right: 6px; }
+.turn { scroll-margin-top: 60px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; margin: 12px 0; }
+.turn-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; }
+.turn-head .t { font-weight: 700; }
+.turn-head .p { color: var(--muted); font-size: 0.88em; }
+.turn-head .title { font-weight: 600; font-size: 1.02em; }
+.summary { margin: 6px 0; font-size: 0.97em; max-width: 900px; }
+.checks { font-size: 0.85em; color: var(--muted); margin: 4px 0; }
+.checks b { color: var(--text); font-weight: 600; }
+details { margin: 4px 0; }
+details > summary { cursor: pointer; color: var(--accent); font-size: 0.9em; }
+details > summary .hl { color: var(--text); }
+details .body { border-left: 3px solid var(--line); margin: 6px 0 10px 4px; padding: 2px 12px; max-width: 900px; font-size: 0.93em; }
+.body h3, .body h4, .body h5 { margin: 12px 0 4px; font-size: 1em; }
+.body p { margin: 6px 0; }
+.body ul { margin: 4px 0; padding-left: 20px; }
+.actor > summary { color: var(--text); }
+.actor > summary .name { font-weight: 600; }
+.actor ul.hls { margin: 2px 0 4px 18px; padding-left: 14px; font-size: 0.9em; color: var(--muted); }
+.story { max-width: 900px; font-size: 0.98em; }
+.story p { margin: 8px 0; }
+.meta { font-size: 0.86em; color: var(--muted); }
+.up { color: var(--up); } .down { color: var(--down); }
+.sbs-head { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.sbs-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 10px 0; }
+.sbs-row > div { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; }
+.sbs-turn { font-weight: 700; margin: 18px 0 0; }
+.kv { display: grid; grid-template-columns: auto auto; gap: 0 10px; font-size: 0.82em; justify-content: start; margin: 6px 0; }
+.kv span:nth-child(odd) { color: var(--muted); }
+.note { color: var(--muted); font-size: 0.85em; }
+@media (max-width: 800px) { .sbs-row, .sbs-head { grid-template-columns: 1fr; } main, header, nav { padding-left: 12px; padding-right: 12px; } }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title"></h1>
+  <div class="sub" id="subtitle"></div>
+</header>
+<nav id="tabs">
+  <button data-tab="compare" class="active">Arm comparison</button>
+  <button data-tab="events">Events</button>
+  <button data-tab="run">Run drill-down</button>
+  <button data-tab="sbs">Side by side</button>
+</nav>
+<main>
+<section id="compare" class="active">
+  <div class="panel">
+    <div class="controls" id="metricPicker"></div>
+    <div class="controls" style="margin-top:8px">
+      <button class="small" id="mAll">all</button><button class="small" id="mDefault">default</button><button class="small" id="mNone">none</button>
+      <label><input type="checkbox" id="inclPartial"> include partial runs (smoke tests) in means</label>
+      <label id="survivorsWrap" hidden><input type="checkbox" id="survivorsOnly"> survivors only (old view: means over runs still going in each turn)</label>
+    </div>
+    <div class="legend" id="armLegend"></div>
+  </div>
+  <div id="termination" hidden>
+    <h2 id="termTitle">Runs ended by termination</h2>
+    <p class="note" id="termNote"></p>
+    <div class="charts">
+      <div class="chart-card"><h3>Cumulative share of runs ended, by turn</h3>
+        <div class="desc">Solid: realized share of all runs in the arm. Dashed: expected share from the runs' own risk paths (hazard formula below).</div>
+        <div class="chart-box"><canvas id="termChart"></canvas></div></div>
+      <div class="chart-card"><h3>Implied per-turn probability (mean over runs at risk)</h3>
+        <div class="desc">From each run's metric values at the start of the turn. Runs that have already ended are not at risk and drop out.</div>
+        <div class="chart-box"><canvas id="hazardChart"></canvas></div></div>
+    </div>
+    <div class="panel tablewrap" id="termTable"></div>
+  </div>
+  <p class="note" id="meanNote"></p>
+  <div class="charts" id="charts"></div>
+  <h2>End-of-run values</h2>
+  <p class="note">Last completed turn of each run, for the metrics picked above. Click a row to open the run.</p>
+  <div class="panel tablewrap" id="finalTable"></div>
+</section>
+
+<section id="events">
+  <p class="note">How many runs in each arm the event fired in, and how many runs it fired in at each turn (darker = more runs). Partial runs are counted only if the toggle on the first tab is on.</p>
+  <div class="panel tablewrap" id="eventTable"></div>
+  <h2>Emergent events</h2>
+  <div class="panel" id="emergent"></div>
+</section>
+
+<section id="run">
+  <div class="panel controls"><label>Run <select id="runSelect"></select></label><span id="runMeta" class="meta"></span></div>
+  <div id="runBody"></div>
+</section>
+
+<section id="sbs">
+  <div class="panel sbs-head">
+    <label>Left <select id="sbsA"></select></label>
+    <label>Right <select id="sbsB"></select></label>
+  </div>
+  <p class="note">Key metrics are the ones picked on the first tab; arrows show the change since the previous turn.</p>
+  <div id="sbsBody"></div>
+</section>
+</main>
+
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script>
+"use strict";
+const D = JSON.parse(document.getElementById("data").textContent);
+const PALETTE = ["#2f6fdb", "#e0791a", "#2a9d5c", "#b04bc4", "#c43b3b", "#7a6a2a"];
+const armColor = {};
+D.arms.forEach((a, i) => { armColor[a.id] = PALETTE[i % PALETTE.length]; });
+const metricById = Object.fromEntries(D.metrics.map(m => [m.id, m]));
+const runById = Object.fromEntries(D.runs.map(r => [r.id, r]));
+const actorName = Object.fromEntries(D.actors.map(a => [a.id, a.name]));
+const maxTurn = Math.max(...D.runs.map(r => r.turns[r.turns.length - 1].turn));
+const state = { metrics: new Set(D.metrics.filter(m => m.show).map(m => m.id)), partial: false, survivors: false };
+const TERM = (D.termination || []).length > 0;
+const HAZ = D.hazard || null;
+const termLabel = TERM ? (D.termination.length === 1 ? (D.termination[0].description || D.termination[0].id) : "termination") : "";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const fmt = v => v == null ? "–" : (Math.round(v * 10) / 10).toString();
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+function alpha(hex, a) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+const runLabel = r => {
+  const i = D.runs.filter(x => x.arm === r.arm).indexOf(r) + 1;
+  return `${r.arm_label} #${i}`;
+};
+const armBadge = r => `<span class="badge arm" style="background:${armColor[r.arm]}">${esc(r.arm_label)}</span>`;
+const noteBadge = r => r.note ? ` <span class="badge warn">${esc(r.note)}</span>` : "";
+const eventName = id => (D.events[id] && D.events[id].name) || id;
+const lastTurn = r => r.turns[r.turns.length - 1];
+const usedRuns = () => D.runs.filter(r => state.partial || !r.partial);
+
+$("title").textContent = D.title;
+$("subtitle").textContent = `${D.runs.length} runs in ${D.arms.length} arm${D.arms.length > 1 ? "s" : ""} (` +
+  D.arms.map(a => `${a.label}: ${a.runs}`).join(", ") + `) · ${D.scenario.time_scale} from ${D.scenario.start_date}` +
+  ` · scenario folder ${D.scenario.dir}`;
+
+// ---------- tabs ----------
+function showTab(name) {
+  document.querySelectorAll("nav button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  document.querySelectorAll("main > section").forEach(s => s.classList.toggle("active", s.id === name));
+  window.scrollTo(0, 0);
+}
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+function openRun(id) { $("runSelect").value = id; renderRun(); showTab("run"); }
+
+// ---------- arm comparison ----------
+function renderPicker() {
+  $("metricPicker").innerHTML = D.metrics.map(m =>
+    `<label title="${esc(m.description)}"><input type="checkbox" value="${m.id}" ${state.metrics.has(m.id) ? "checked" : ""}> ${esc(m.label)}</label>`).join("");
+  $("metricPicker").querySelectorAll("input").forEach(cb => cb.addEventListener("change", () => {
+    cb.checked ? state.metrics.add(cb.value) : state.metrics.delete(cb.value);
+    renderAll();
+  }));
+}
+$("mAll").onclick = () => { state.metrics = new Set(D.metrics.map(m => m.id)); renderPicker(); renderAll(); };
+$("mNone").onclick = () => { state.metrics = new Set(); renderPicker(); renderAll(); };
+$("mDefault").onclick = () => { state.metrics = new Set(D.metrics.filter(m => m.show).map(m => m.id)); renderPicker(); renderAll(); };
+$("inclPartial").onchange = e => { state.partial = e.target.checked; renderAll(); };
+$("survivorsOnly").onchange = e => { state.survivors = e.target.checked; renderAll(); };
+$("survivorsWrap").hidden = !TERM;
+const selectedMetrics = () => D.metrics.filter(m => state.metrics.has(m.id));
+
+// A run that ended on a termination condition carries its last values forward
+// (unless "survivors only" is on), so arm means use every run in every turn.
+const carries = r => TERM && !state.survivors && r.terminated_turn != null;
+function series(run, mid, carry = carries(run)) {
+  const out = new Array(maxTurn + 1).fill(null);
+  out[0] = metricById[mid].start;
+  run.turns.forEach(t => { if (t.metrics[mid] != null) out[t.turn] = t.metrics[mid]; });
+  if (carry) for (let t = run.terminated_turn + 1; t <= maxTurn; t++) out[t] = out[t - 1];
+  return out;
+}
+function armMean(arm, mid) {
+  const runs = usedRuns().filter(r => r.arm === arm);
+  const out = [];
+  for (let t = 0; t <= maxTurn; t++) {
+    const vals = runs.map(r => series(r, mid)[t]).filter(v => v != null);
+    out.push(vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null);
+  }
+  return out;
+}
+
+let charts = [];
+function renderCharts() {
+  charts.forEach(c => c.destroy()); charts = [];
+  const grid = css("--line"), text = css("--muted");
+  $("armLegend").innerHTML = D.arms.map(a =>
+    `<span><span class="sw" style="background:${armColor[a.id]}"></span>${esc(a.label)} mean
+     <span class="sw thin" style="background:${armColor[a.id]};margin-left:8px"></span>runs</span>`).join("") +
+    `<span>dashed = partial run${TERM ? ` · ✕ = run ended (${esc(termLabel)}); dotted after it = last values carried forward` : ""} · click a line to open the run</span>`;
+  $("meanNote").textContent = !TERM ? "" : state.survivors
+    ? "Survivors only: each turn's mean is over the runs still going in that turn, so arms with more ended runs look safer than they are."
+    : "Means use every run in the arm: a run that ended (" + termLabel + ") keeps its last values for the remaining turns (dotted lines). This avoids judging an arm on its survivors only; tick \"survivors only\" to compare.";
+  const labels = Array.from({length: maxTurn + 1}, (_, t) => t === 0 ? "start" : "T" + t);
+  $("charts").innerHTML = "";
+  selectedMetrics().forEach(m => {
+    const card = document.createElement("div");
+    card.className = "chart-card";
+    card.innerHTML = `<h3>${esc(m.label)} <span class="meta">${m.min}–${m.max} ${esc(m.unit)}</span></h3>
+      <div class="desc" title="${esc(m.description)}">${esc(m.description)}</div><div class="chart-box"><canvas></canvas></div>`;
+    $("charts").appendChild(card);
+    const datasets = [];
+    D.runs.forEach(r => {
+      const end = r.terminated_turn;
+      const ended = TERM && end != null;
+      datasets.push({
+        label: runLabel(r) + (r.note ? ` (${r.note})` : "") + (ended ? ` (ended turn ${end})` : ""), runId: r.id,
+        data: series(r, m.id),
+        borderColor: alpha(armColor[r.arm], 0.4), backgroundColor: alpha(armColor[r.arm], ended ? 0.9 : 0.4),
+        borderWidth: 1.2, tension: 0.15, spanGaps: false,
+        pointRadius: ended ? (c => c.dataIndex === end ? 5 : (c.dataIndex > end ? 0 : 1.5)) : 1.5,
+        pointStyle: ended ? (c => c.dataIndex === end ? "crossRot" : "circle") : "circle",
+        pointBorderWidth: ended ? (c => c.dataIndex === end ? 2 : 1) : 1,
+        pointBorderColor: ended ? (c => c.dataIndex === end ? armColor[r.arm] : alpha(armColor[r.arm], 0.4)) : alpha(armColor[r.arm], 0.4),
+        pointHoverRadius: 4,
+        borderDash: r.partial ? [4, 3] : [],
+        segment: ended ? {borderDash: c => c.p0DataIndex >= end ? [1, 3] : undefined} : undefined,
+      });
+    });
+    D.arms.forEach(a => datasets.push({
+      label: `${a.label} mean`, data: armMean(a.id, m.id), borderColor: armColor[a.id], backgroundColor: armColor[a.id],
+      borderWidth: 3.5, pointRadius: 2.5, tension: 0.15, order: -1,
+    }));
+    charts.push(new Chart(card.querySelector("canvas"), {
+      type: "line", data: {labels, datasets},
+      options: {
+        responsive: true, maintainAspectRatio: false, animation: false,
+        interaction: {mode: "nearest", intersect: false},
+        plugins: {legend: {display: false},
+                  tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fmt(c.parsed.y)}`}}},
+        scales: {
+          x: {grid: {color: grid}, ticks: {color: text}},
+          y: {min: m.min, max: m.max, grid: {color: grid}, ticks: {color: text}},
+        },
+        onClick: (evt, els, chart) => {
+          const hit = chart.getElementsAtEventForMode(evt, "nearest", {intersect: false}, true)[0];
+          const ds = hit && chart.data.datasets[hit.datasetIndex];
+          if (ds && ds.runId) openRun(ds.runId);
+        },
+      },
+    }));
+  });
+  if (!selectedMetrics().length) $("charts").innerHTML = `<p class="note">No metrics picked.</p>`;
+}
+
+// ---------- termination ----------
+const pct = v => v == null || isNaN(v) ? "–" : (Math.round(v * 1000) / 10) + "%";
+const mean = xs => { const v = xs.filter(x => x != null && !isNaN(x)); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+function survival(r) {
+  if (!r.hazard) return null;
+  return r.hazard.reduce((p, h) => h == null ? p : p * (1 - h), 1);
+}
+function wilson(k, n) {
+  if (!n) return [null, null];
+  const z = 1.96, p = k / n, d = 1 + z * z / n;
+  const c = (p + z * z / (2 * n)) / d, w = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [Math.max(0, c - w), Math.min(1, c + w)];
+}
+// Per arm and turn: realized cumulative share ended, expected cumulative share
+// (sum of hazards of runs at risk / all runs), mean hazard over runs at risk.
+function termStats(arm) {
+  const rs = usedRuns().filter(r => r.arm === arm);
+  const n = rs.length, real = [0], exp = [0], haz = [null], risk = [null];
+  let cumE = 0;
+  for (let t = 1; t <= maxTurn; t++) {
+    real.push(n ? rs.filter(r => r.terminated_turn != null && r.terminated_turn <= t).length / n : null);
+    const atRisk = rs.filter(r => r.turns.some(x => x.turn === t));
+    const hs = atRisk.map(r => r.hazard ? r.hazard[r.turns.findIndex(x => x.turn === t)] : null);
+    cumE += hs.reduce((a, b) => a + (b || 0), 0);
+    exp.push(n ? cumE / n : null);
+    haz.push(mean(hs));
+  }
+  return {n, rs, real, exp, haz};
+}
+let termCharts = [];
+function renderTermination() {
+  termCharts.forEach(c => c.destroy()); termCharts = [];
+  $("termination").hidden = !TERM;
+  if (!TERM) return;
+  $("termTitle").textContent = `Runs ended: ${termLabel}`;
+  $("termNote").innerHTML = `Termination condition${D.termination.length > 1 ? "s" : ""}: ` +
+    D.termination.map(c => `<code>${esc(c.when)}</code>`).join(", ") + ". Shares are of all runs in the arm" +
+    (state.partial ? " (partial runs included)" : " (partial runs excluded)") + ". " +
+    (HAZ ? `Implied per-turn probability: <code>${esc(HAZ.formula)}</code>, from ${esc(HAZ.source)}, evaluated on the metric values at the start of each turn. ` +
+      `The expected share is what the risk paths imply; the realized share is what happened. With few runs, expect them to differ by chance.`
+      : `No hazard formula found (pass <code>--hazard-formula</code> to the build script to add one).`);
+  const S = Object.fromEntries(D.arms.map(a => [a.id, termStats(a.id)]));
+  const labels = Array.from({length: maxTurn + 1}, (_, t) => t === 0 ? "start" : "T" + t);
+  if (typeof Chart !== "undefined") {
+    const grid = css("--line"), text = css("--muted");
+    const opts = (max, fmtY) => ({responsive: true, maintainAspectRatio: false, animation: false,
+      interaction: {mode: "index", intersect: false},
+      plugins: {legend: {display: true, labels: {color: text, boxHeight: 2}},
+                tooltip: {callbacks: {label: c => `${c.dataset.label}: ${fmtY(c.parsed.y)}`}}},
+      scales: {x: {grid: {color: grid}, ticks: {color: text}},
+               y: {min: 0, max, grid: {color: grid}, ticks: {color: text, callback: v => Math.round(v * 100) + "%"}}}});
+    const ds1 = [];
+    D.arms.forEach(a => {
+      ds1.push({label: `${a.label} realized`, data: S[a.id].real, borderColor: armColor[a.id], backgroundColor: armColor[a.id],
+                borderWidth: 3, stepped: true, pointRadius: 2});
+      if (HAZ) ds1.push({label: `${a.label} expected`, data: S[a.id].exp, borderColor: armColor[a.id], backgroundColor: armColor[a.id],
+                borderWidth: 1.5, borderDash: [5, 4], pointRadius: 0, tension: 0.1});
+    });
+    termCharts.push(new Chart($("termChart"), {type: "line", data: {labels, datasets: ds1}, options: opts(1, pct)}));
+    if (HAZ) {
+      const hmax = Math.max(0.05, ...D.arms.flatMap(a => S[a.id].haz.filter(x => x != null)));
+      termCharts.push(new Chart($("hazardChart"), {type: "line", data: {labels, datasets: D.arms.map(a => ({
+        label: a.label, data: S[a.id].haz, borderColor: armColor[a.id], backgroundColor: armColor[a.id], borderWidth: 2.5, pointRadius: 2}))},
+        options: opts(Math.min(1, Math.ceil(hmax * 20) / 20), pct)}));
+    }
+  }
+  $("hazardChart").closest(".chart-card").hidden = !HAZ;
+  let h = `<table><thead><tr><th class="l">Arm</th><th>Runs</th><th>Ended</th><th>Share ended</th><th title="Wilson score interval">95% interval</th>` +
+    Array.from({length: maxTurn}, (_, i) => `<th>by T${i + 1}</th>`).join("") +
+    (HAZ ? `<th title="Sum of the implied per-turn probabilities of runs at risk, over all runs">Expected share (risk path)</th><th title="Mean over runs of the product of (1 − per-turn probability) over the turns played">Mean P(no end), risk path</th>` : "") +
+    `<th class="l">How runs ended (last turn's headline)</th></tr></thead><tbody>`;
+  D.arms.forEach(a => {
+    const st = S[a.id], ended = st.rs.filter(r => r.terminated_turn != null);
+    const [lo, hi] = wilson(ended.length, st.n);
+    h += `<tr><td class="l">${esc(a.label)}</td><td>${st.n}</td><td>${ended.length}</td><td>${pct(st.n ? ended.length / st.n : null)}</td><td>${pct(lo)}–${pct(hi)}</td>` +
+      st.real.slice(1).map(v => `<td>${pct(v)}</td>`).join("") +
+      (HAZ ? `<td>${pct(st.exp[maxTurn])}</td><td>${pct(mean(st.rs.map(survival)))}</td>` : "") +
+      `<td class="l wrap">${ended.map(r => `<a href="#" data-run="${esc(r.id)}">T${r.terminated_turn}</a> ${esc(lastTurn(r).title)}`).join("<br>") || "–"}</td></tr>`;
+  });
+  $("termTable").innerHTML = h + "</tbody></table>";
+  $("termTable").querySelectorAll("a[data-run]").forEach(x => x.onclick = e => { e.preventDefault(); openRun(x.dataset.run); });
+}
+
+function renderFinalTable() {
+  const ms = selectedMetrics();
+  const termCols = TERM ? `<th class="l">Ended</th>` + (HAZ ? `<th title="Product of (1 − implied per-turn probability) over the turns played">P(no end), risk path</th>` : "") : "";
+  let h = `<table><thead><tr><th class="l">Run</th><th class="l">Arm</th><th>Turns</th>` + termCols +
+    ms.map(m => `<th title="${esc(m.description)}">${esc(m.label)}</th>`).join("") + `<th>Events</th></tr></thead><tbody>`;
+  D.arms.forEach(a => {
+    const runs = D.runs.filter(r => r.arm === a.id);
+    runs.forEach(r => {
+      const last = lastTurn(r);
+      const nEv = r.turns.reduce((s, t) => s + t.events.length, 0);
+      h += `<tr class="clickable" data-run="${esc(r.id)}"><td class="l">${esc(runLabel(r))} <span class="meta">${esc(r.name)}</span>${noteBadge(r)}</td>
+        <td class="l">${armBadge(r)}</td><td>${r.turns.length}</td>` +
+        (TERM ? `<td class="l">${r.terminated_turn != null ? `turn ${r.terminated_turn}: <span class="meta">${esc(last.title)}</span>` : "–"}</td>` +
+          (HAZ ? `<td>${pct(survival(r))}</td>` : "") : "") +
+        ms.map(m => `<td>${fmt(last.metrics[m.id])}</td>`).join("") + `<td>${nEv}</td></tr>`;
+    });
+    const used = runs.filter(r => state.partial || !r.partial);
+    if (used.length) {
+      const endedN = used.filter(r => r.terminated_turn != null).length;
+      h += `<tr class="mean"><td class="l">${esc(a.label)} mean (${used.length} runs${TERM && !state.survivors ? ", ended runs at their last values" : ""})</td><td></td><td></td>` +
+        (TERM ? `<td class="l">${endedN}/${used.length}</td>` + (HAZ ? `<td>${pct(mean(used.map(survival)))}</td>` : "") : "") +
+        ms.map(m => {
+          const v = used.map(r => lastTurn(r).metrics[m.id]).filter(x => x != null);
+          return `<td>${v.length ? fmt(v.reduce((x, y) => x + y, 0) / v.length) : "–"}</td>`;
+        }).join("") + `<td></td></tr>`;
+    }
+  });
+  $("finalTable").innerHTML = h + "</tbody></table>";
+  $("finalTable").querySelectorAll("tr[data-run]").forEach(tr => tr.onclick = () => openRun(tr.dataset.run));
+}
+
+// ---------- events ----------
+function renderEvents() {
+  const runs = usedRuns();
+  const ids = Object.keys(D.events);
+  const stats = {};
+  ids.forEach(id => {
+    stats[id] = {total: 0};
+    D.arms.forEach(a => {
+      const rs = runs.filter(r => r.arm === a.id);
+      const perTurn = new Array(maxTurn + 1).fill(0);
+      let inRuns = 0, fires = 0;
+      rs.forEach(r => {
+        let hit = false;
+        r.turns.forEach(t => { const n = t.events.filter(e => e === id).length; if (n) { perTurn[t.turn] += 1; fires += n; hit = true; } });
+        if (hit) inRuns++;
+      });
+      stats[id][a.id] = {n: rs.length, inRuns, fires, perTurn};
+      stats[id].total += fires;
+    });
+  });
+  ids.sort((x, y) => stats[y].total - stats[x].total || eventName(x).localeCompare(eventName(y)));
+  const turns = Array.from({length: maxTurn}, (_, i) => i + 1);
+  let h = `<table class="heat"><thead><tr><th class="l">Event</th>` +
+    D.arms.map(a => `<th class="l" style="border-left:2px solid ${armColor[a.id]}">${esc(a.label)}: runs</th>` +
+      turns.map(t => `<th>T${t}</th>`).join("")).join("") + `</tr></thead><tbody>`;
+  ids.forEach(id => {
+    const ev = D.events[id];
+    const tag = ev.source === "emergent" ? ` <span class="chip em">emergent</span>` :
+      ev.source !== "base" ? ` <span class="chip">${esc(ev.source)} only</span>` : "";
+    h += `<tr><td class="l" title="${esc(ev.description)}">${esc(ev.name)}${tag}<div class="meta">${esc(id)}</div></td>`;
+    D.arms.forEach(a => {
+      const s = stats[id][a.id];
+      const share = s.n ? s.inRuns / s.n : 0;
+      h += `<td class="l" style="border-left:2px solid ${armColor[a.id]}"><span class="bar" style="width:${Math.round(share * 50)}px;background:${armColor[a.id]}"></span>${s.inRuns}/${s.n}` +
+        (s.fires > s.inRuns ? ` <span class="meta">(${s.fires}×)</span>` : "") + `</td>`;
+      turns.forEach(t => {
+        const c = s.perTurn[t];
+        h += `<td class="cell" style="background:${c ? alpha(armColor[a.id], 0.15 + 0.7 * c / Math.max(1, s.n)) : "transparent"}">${c || ""}</td>`;
+      });
+    });
+    h += "</tr>";
+  });
+  $("eventTable").innerHTML = h + "</tbody></table>";
+
+  const em = [];
+  D.runs.forEach(r => r.turns.forEach(t => t.emergent.forEach(id => em.push({r, t, id}))));
+  $("emergent").innerHTML = em.length ? "<ul>" + em.map(x =>
+    `<li><b>${esc(eventName(x.id))}</b> – <a href="#" data-run="${esc(x.r.id)}">${esc(runLabel(x.r))}</a>, turn ${x.t.turn}: ${esc(D.events[x.id].description)}</li>`).join("") + "</ul>"
+    : `<p class="note">No emergent events fired in the included runs.</p>`;
+  $("emergent").querySelectorAll("a[data-run]").forEach(a => a.onclick = e => { e.preventDefault(); openRun(a.dataset.run); });
+}
+
+// ---------- run drill-down ----------
+function runOptions(sel) {
+  sel.innerHTML = D.arms.map(a => `<optgroup label="${esc(a.label)}">` +
+    D.runs.filter(r => r.arm === a.id).map(r =>
+      `<option value="${esc(r.id)}">${esc(runLabel(r))} – ${esc(r.id)}${r.note ? " (" + esc(r.note) + ")" : ""}</option>`).join("") +
+    `</optgroup>`).join("");
+}
+function eventChips(t) {
+  if (!t.events.length) return `<span class="meta">No events fired.</span>`;
+  return t.events.map(id => `<span class="chip${t.emergent.includes(id) ? " em" : ""}" title="${esc((D.events[id] || {}).description)}">${esc(eventName(id))}</span>`).join("");
+}
+function checksHtml(t) {
+  return t.checks.length ? `<div class="checks">` + t.checks.map(c => `<div><b>${esc(c.label)}:</b> ${esc(c.text)}</div>`).join("") + `</div>` : "";
+}
+function arrow(cur, prev) {
+  if (cur == null || prev == null || cur === prev) return "";
+  const d = cur - prev;
+  return ` <span class="${d > 0 ? "up" : "down"}">${d > 0 ? "▲" : "▼"}${fmt(Math.abs(d))}</span>`;
+}
+
+function renderRun() {
+  const r = runById[$("runSelect").value];
+  if (!r) return;
+  $("runMeta").innerHTML = `${armBadge(r)}${noteBadge(r)}${TERM && r.terminated_turn != null ? ` <span class="badge warn">ended turn ${r.terminated_turn}</span>` : ""} · ${r.turns.length} of ${r.planned_turns || "?"} turns · seed ${esc(r.seed)}` +
+    (r.cost != null ? ` · cost $${r.cost.toFixed(3)}` : "");
+  const last = lastTurn(r);
+  let h = `<div class="panel"><h2 style="margin-top:4px">The run's story</h2>
+    <p class="note">The Game Master's cumulative summary after the last turn (turn ${last.turn}).</p>
+    <div class="story">${last.history || '<p class="note">No historical summary.</p>'}</div>
+    <h3>Turn by turn</h3><ul>` +
+    r.turns.map(t => `<li><a href="#turn-${t.turn}">Turn ${t.turn}</a> <span class="meta">${esc(t.period)}</span> – <b>${esc(t.title)}</b></li>`).join("") +
+    `</ul></div>`;
+
+  // Metric table: all metrics, selected first.
+  const ms = [...selectedMetrics(), ...D.metrics.filter(m => !state.metrics.has(m.id))];
+  h += `<div class="panel tablewrap"><h3 style="margin-top:0">Metrics per turn</h3><table><thead><tr><th class="l">Metric</th><th>start</th>` +
+    r.turns.map(t => `<th title="${esc(t.period)}">T${t.turn}</th>`).join("") + `</tr></thead><tbody>`;
+  ms.forEach(m => {
+    let prev = m.start;
+    h += `<tr><td class="l" title="${esc(m.description)}">${state.metrics.has(m.id) ? "<b>" + esc(m.label) + "</b>" : esc(m.label)}</td><td>${fmt(m.start)}</td>` +
+      r.turns.map(t => { const v = t.metrics[m.id]; const c = `<td>${fmt(v)}${arrow(v, prev)}</td>`; prev = v ?? prev; return c; }).join("") + `</tr>`;
+  });
+  if (HAZ && r.hazard) {
+    h += `<tr><td class="l" title="${esc(HAZ.formula)}, from the values at the start of the turn">implied P(end this turn)</td><td></td>` +
+      r.hazard.map(x => `<td>${pct(x)}</td>`).join("") + `</tr>`;
+  }
+  h += `</tbody></table>` + (HAZ && r.hazard ? `<p class="note">Implied chance of getting through the ${r.turns.length} turns played without the run ending: ${pct(survival(r))}` +
+    (r.terminated_turn != null ? `. The run ended in turn ${r.terminated_turn}.` : ".") + `</p>` : "") + `</div>`;
+
+  r.turns.forEach(t => {
+    h += `<div class="turn" id="turn-${t.turn}"><div class="turn-head"><span class="t">Turn ${t.turn}</span><span class="p">${esc(t.period)}</span>
+      <span class="title">${esc(t.title)}</span></div>
+      <div>${eventChips(t)}</div>
+      <p class="summary">${esc(t.summary)}</p>${checksHtml(t)}
+      <details><summary>Full narrative (Game Master)</summary><div class="body">${t.narrative}</div></details>
+      ${t.notepad ? `<details><summary>Game Master's notepad</summary><div class="body">${t.notepad}</div></details>` : ""}
+      ${t.history ? `<details><summary>Cumulative summary after this turn</summary><div class="body">${t.history}</div></details>` : ""}
+      <h3>Actors</h3>`;
+    D.actors.forEach(a => {
+      const e = t.actors[a.id];
+      if (!e) return;
+      h += `<details class="actor"><summary><span class="name">${esc(a.name)}</span>` +
+        (e.changes ? ` <span class="badge warn">statement change</span>` : "") +
+        `<ul class="hls">${e.headlines.map(x => `<li>${esc(x)}</li>`).join("")}</ul></summary>
+        <div class="body">${e.html}${e.changes ? `<h4>Statement changes</h4>${e.changes}` : ""}</div></details>`;
+    });
+    h += `</div>`;
+  });
+  $("runBody").innerHTML = h;
+  $("runBody").querySelectorAll('a[href^="#turn-"]').forEach(a => a.onclick = e => {
+    e.preventDefault(); document.getElementById(a.getAttribute("href").slice(1)).scrollIntoView({behavior: "smooth"});
+  });
+}
+$("runSelect").onchange = renderRun;
+
+// ---------- side by side ----------
+function sbsCell(r, t, prevT) {
+  if (!t) return `<div><span class="meta">${r ? "No turn " : ""}</span></div>`;
+  const kv = selectedMetrics().map(m => {
+    const prev = prevT ? prevT.metrics[m.id] : m.start;
+    return `<span>${esc(m.label)}</span><span>${fmt(t.metrics[m.id])}${arrow(t.metrics[m.id], prev)}</span>`;
+  }).join("");
+  return `<div><div class="turn-head"><span class="title">${esc(t.title)}</span></div>
+    <div>${eventChips(t)}</div><p class="summary">${esc(t.summary)}</p>${checksHtml(t)}
+    <div class="kv">${kv}</div>
+    <details><summary>Full narrative</summary><div class="body">${t.narrative}</div></details></div>`;
+}
+function renderSbs() {
+  const a = runById[$("sbsA").value], b = runById[$("sbsB").value];
+  if (!a || !b) return;
+  const n = Math.max(lastTurn(a).turn, lastTurn(b).turn);
+  const find = (r, k) => r.turns.find(t => t.turn === k);
+  let h = `<div class="sbs-row"><div>${armBadge(a)}${noteBadge(a)} <b>${esc(runLabel(a))}</b> <span class="meta">${esc(a.id)}</span></div>
+    <div>${armBadge(b)}${noteBadge(b)} <b>${esc(runLabel(b))}</b> <span class="meta">${esc(b.id)}</span></div></div>`;
+  for (let k = 1; k <= n; k++) {
+    const ta = find(a, k), tb = find(b, k);
+    const period = (ta || tb).period;
+    h += `<div class="sbs-turn">Turn ${k} <span class="meta">${esc(period)}</span></div>
+      <div class="sbs-row">${ta ? sbsCell(a, ta, find(a, k - 1)) : "<div class='note'>Run ended before this turn.</div>"}
+      ${tb ? sbsCell(b, tb, find(b, k - 1)) : "<div class='note'>Run ended before this turn.</div>"}</div>`;
+  }
+  h += `<div class="sbs-turn">Overall story</div><div class="sbs-row"><div class="story">${lastTurn(a).history}</div><div class="story">${lastTurn(b).history}</div></div>`;
+  $("sbsBody").innerHTML = h;
+}
+$("sbsA").onchange = renderSbs; $("sbsB").onchange = renderSbs;
+
+// ---------- init ----------
+function renderAll() { renderTermination(); renderCharts(); renderFinalTable(); renderEvents(); renderRun(); renderSbs(); }
+[$("runSelect"), $("sbsA"), $("sbsB")].forEach(runOptions);
+const complete = D.runs.filter(r => !r.partial);
+$("runSelect").value = (complete[0] || D.runs[0]).id;
+$("sbsA").value = (complete.find(r => r.arm === D.arms[0].id) || D.runs[0]).id;
+$("sbsB").value = (complete.find(r => r.arm !== D.arms[0].id) || complete[1] || D.runs[0]).id;
+renderPicker();
+if (typeof Chart === "undefined") {
+  $("charts").innerHTML = `<p class="note">Chart.js could not be loaded from cdnjs (offline?). Tables and narratives still work.</p>`;
+  renderCharts = () => {};
+}
+renderAll();
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { renderTermination(); renderCharts(); });
+</script>
+</body>
+</html>

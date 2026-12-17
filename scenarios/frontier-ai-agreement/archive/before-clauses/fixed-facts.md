@@ -1,0 +1,4 @@
+- The talks are between three parties: the United States, China and the middle-power group. Only these three can sign.
+- The talks run for at most 10 sessions. A session has no fixed length measured in time.
+- An agreement consists of the items in the table of issues that have status "agreed". Nothing else is part of it.
+- The middle-power group negotiates as one party. It includes the UK, EU, Canada, Japan and South Korea.

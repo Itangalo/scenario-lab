@@ -94,3 +94,48 @@ def test_occurred_nonrepeatable_candidate_rejected(ff_scenario, tmp_path):
     assert triggered == []
     entry = json.loads((om.run_dir / "turn-05" / "1-event-evaluations.json").read_text())[0]
     assert entry["skipped"] == "Event already occurred and cannot repeat"
+
+
+def _gate_on_turn_two(scenario):
+    event = next(e for e in scenario.events if e.id == "cyber_mass_campaign")
+    event.eligible = "turn == 2"
+    return event
+
+
+def test_turn_gate_filters_events_prompt_by_turn(ff_scenario):
+    _gate_on_turn_two(ff_scenario)
+    builder = PromptBuilder(ff_scenario)
+    assert "**cyber_mass_campaign**" not in builder._format_events_list(turn=1)
+    assert "**cyber_mass_campaign**" in builder._format_events_list(turn=2)
+    _, user = builder.build_events_prompt(turn=1)
+    assert "**cyber_mass_campaign**" not in user
+
+
+def test_orchestrator_applies_turn_gate(ff_scenario, tmp_path):
+    _gate_on_turn_two(ff_scenario)
+    payload = json.dumps([{"id": "cyber_mass_campaign", "probability": 0.9}])
+    client = MockLLMClient({"list of potential external events looks like this": payload})
+    om = OutputManager(ff_scenario, tmp_path)
+    om.run_dir = tmp_path / "run-test"
+    om.run_dir.mkdir(parents=True)
+    orchestrator = Orchestrator(ff_scenario, client, output_manager=om)
+
+    assert orchestrator._run_events_step(turn=1) == []
+    closed = json.loads((om.run_dir / "turn-01" / "1-event-evaluations.json").read_text())[0]
+    assert closed["skipped"] == "Eligibility gate false this turn: turn == 2"
+
+    orchestrator._run_events_step(turn=2)
+    opened = json.loads((om.run_dir / "turn-02" / "1-event-evaluations.json").read_text())[0]
+    assert "skipped" not in opened
+
+
+def test_validator_accepts_turn_gate(ff_scenario):
+    from scenario_lab.validator import validate_turn_gates
+
+    event = _gate_on_turn_two(ff_scenario)
+    errors = validate_metric_references(ff_scenario)
+    assert not any(event.id in e for e in errors)
+    assert validate_turn_gates(ff_scenario) == []
+
+    event.eligible = f"turn == {ff_scenario.config.max_turns + 1}"
+    assert any("can never be true" in w for w in validate_turn_gates(ff_scenario))

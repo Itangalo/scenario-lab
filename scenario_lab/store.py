@@ -86,6 +86,7 @@ class StoreColumn:
     reporting_required: bool = False      # the writer reports this every turn
     range: Optional[tuple[float, float]] = None  # numeric columns only
     on_out_of_range: str = "clamp"        # "clamp" (and record) | "error"
+    verbatim: bool = False                # text only: keep every character
 
     @property
     def is_derived_map(self) -> bool:
@@ -106,6 +107,17 @@ class StoreTable:
     id_prefix: str = "R"
     reporting_required: bool = False      # every writer-owned column, every turn
     initial: list[dict[str, Any]] = field(default_factory=list)  # seeded at load
+    # Optional pointer at a markdown file with rich per-record prose (H2
+    # sections, one per record), kept relative to the scenario directory.
+    # Ledger cells stay typed and aggregatable; the file holds what does not
+    # fit in a cell (descriptions, reference values). The LLM reads the prose
+    # but never re-emits it -- the same custody split as world narration.
+    info_file: Optional[str] = None
+    # The file's sections as loaded ({title: body}), enriched at load time
+    # from the scenario directory. Declaration only travels in the schema;
+    # content is re-read from disk on every load, so it never goes stale in
+    # run artifacts and never bloats config.json.
+    info_sections: dict[str, str] = field(default_factory=dict)
 
     @property
     def id_column(self) -> str:
@@ -149,6 +161,8 @@ class StoreSchema:
                     entry["required"] = True
                 if column.reporting_required:
                     entry["reporting_required"] = True
+                if column.verbatim:
+                    entry["verbatim"] = True
                 if column.range is not None:
                     entry["range"] = [column.range[0], column.range[1]]
                 if column.on_out_of_range != "clamp":
@@ -169,14 +183,17 @@ class StoreSchema:
                 body["reporting_required"] = True
             if table.initial:
                 body["initial"] = [dict(entry) for entry in table.initial]
+            if table.info_file:
+                body["info_file"] = table.info_file
             out[name] = body
         return out
 
 
-_TABLE_KEYS = {"scope", "columns", "reporting_required", "write_form", "initial"}
+_TABLE_KEYS = {"scope", "columns", "reporting_required", "write_form", "initial",
+               "info_file"}
 _COLUMN_KEYS = {"owner", "type", "required", "reporting_required",
                 "range", "on_out_of_range",
-                "values", "from", "map", "when_reached", "else"}
+                "values", "from", "map", "when_reached", "else", "verbatim"}
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -264,6 +281,27 @@ def parse_store_schema(data: object) -> StoreSchema:
         # a dirty seed fails the load instead of the first turn.
         initial = _parse_initial(name, scope, body.get("initial"))
 
+        # Rich prose lives in a file, linked from the schema. Type-checked
+        # here; existence and H2 structure are validated where the scenario
+        # directory is known (validator), since this parser never sees a path.
+        info_file = body.get("info_file")
+        if info_file is not None:
+            if not isinstance(info_file, str) or not info_file.strip():
+                raise StoreSchemaError(
+                    f"store table '{name}': 'info_file' must be a non-empty path"
+                )
+            info_file = info_file.strip()
+            if info_file.startswith("/") or info_file.startswith("~"):
+                raise StoreSchemaError(
+                    f"store table '{name}': 'info_file' must be relative to the "
+                    f"scenario directory, got '{info_file}'"
+                )
+            if ".." in info_file.split("/"):
+                raise StoreSchemaError(
+                    f"store table '{name}': 'info_file' must not escape the "
+                    f"scenario directory, got '{info_file}'"
+                )
+
         columns: dict[str, StoreColumn] = {}
         for col_name, spec in raw_columns.items():
             columns[col_name] = _parse_column(name, col_name, spec)
@@ -293,6 +331,7 @@ def parse_store_schema(data: object) -> StoreSchema:
         tables[name] = StoreTable(
             name=name, scope=scope, columns=columns, id_prefix=prefixes[name],
             reporting_required=table_reporting, initial=initial,
+            info_file=info_file,
         )
 
     return StoreSchema(tables=tables)
@@ -405,6 +444,14 @@ def _parse_column(table: str, name: object, spec: object) -> StoreColumn:
                     f"{where}: only a writer-owned column reports every turn"
                 )
             column.reporting_required = spec["reporting_required"]
+        if "verbatim" in spec:
+            if not isinstance(spec["verbatim"], bool):
+                raise StoreSchemaError(f"{where}: 'verbatim' must be true or false")
+            if col_type != "text" or owner not in ("actor", "world"):
+                raise StoreSchemaError(
+                    f"{where}: 'verbatim' is only meaningful on a text column someone writes"
+                )
+            column.verbatim = spec["verbatim"]
         if "range" in spec or "on_out_of_range" in spec:
             if col_type not in ("integer", "number", "turn"):
                 raise StoreSchemaError(
@@ -489,7 +536,12 @@ def normalize_value(column: StoreColumn, raw: object) -> Any:
     strings at load time. What will not normalise is rejected loudly rather
     than stored as something else.
     """
-    text = _DECORATION_RE.sub("", str(raw).strip())
+    if column.verbatim:
+        # Wording that others will hold the writer to: a closing full stop or
+        # an opening quotation mark is part of it, not decoration.
+        text = str(raw).strip()
+    else:
+        text = _DECORATION_RE.sub("", str(raw).strip())
     if not text:
         raise StoreCommandError(f"column '{column.name}' was given an empty value")
 
@@ -1490,16 +1542,21 @@ class StoreView:
         self._store = store
         self._actor_id = actor_id
 
-    def actor(self, actor_id: str) -> "StoreView":
+    def actor(self, actor_id: Optional[str]) -> "StoreView":
+        """The view scoped to one actor, or to every actor with ``none``."""
         return StoreView(self._store, actor_id)
 
     # -- internals (underscored, so the Jinja sandbox keeps them out of reach)
 
-    def _select(self, table: str, where: dict[str, Any]) -> list[StoreRecord]:
+    def _select_table(self, table: str) -> StoreTable:
         schema_table = self._store.schema.tables.get(table)
         if schema_table is None:
             known = ", ".join(sorted(self._store.schema.tables)) or "(none)"
             raise StoreSchemaError(f"unknown store table '{table}' (declared: {known})")
+        return schema_table
+
+    def _select(self, table: str, where: dict[str, Any]) -> list[StoreRecord]:
+        schema_table = self._select_table(table)
         if len(where) > 1:
             raise StoreSchemaError(
                 f"store queries take at most one filter, got {len(where)}: "
@@ -1549,6 +1606,47 @@ class StoreView:
     def mean(self, table: str, column: str, **where: Any) -> Any:
         return self.rows(table, [column], **where).mean
 
+    def info(self, table: str, record_id: str) -> str:
+        """One record's rich description, for templates to render.
+
+        ``{{ store.info('metrics', 'eu_political_capital') }}`` renders that
+        record's H2 section from the table's info file -- the slice a prompt
+        needs, not the whole file. Section titles match record ids
+        case-insensitively. A table without an info file is an author error
+        and raises; a record with no section reads as empty, since records
+        created at run time legitimately have no prose yet.
+        """
+        schema_table = self._store.schema.tables.get(table)
+        if schema_table is None:
+            known = ", ".join(sorted(self._store.schema.tables)) or "(none)"
+            raise StoreSchemaError(f"unknown store table '{table}' (declared: {known})")
+        if not schema_table.info_file:
+            raise StoreSchemaError(
+                f"store table '{table}' declares no info_file, so store.info "
+                "has nothing to read"
+            )
+        wanted = str(record_id).strip().lower()
+        for title, body in schema_table.info_sections.items():
+            if title.strip().lower() == wanted:
+                return body
+        return ""
+
+    def records(self, table: str, **where: Any) -> list[dict[str, Any]]:
+        """The same rows as plain data, for a template to loop over.
+
+        For what does not fit a table cell, such as a paragraph of text, and
+        for layouts of a scenario's own. Each record carries every column,
+        derived ones included, plus ``actor``, who wrote it. Takes the same
+        single filter as ``rows``; scope follows the view, so
+        ``store.actor(none).records(...)`` spans every actor.
+        """
+        columns = list(self._select_table(table).columns)
+        return [
+            {"actor": record.actor_id,
+             **{name: self._store.value(record, name) for name in columns}}
+            for record in self._select(table, where)
+        ]
+
     def rows(
         self, table: str, columns: Optional[list[str] | tuple[str, ...]] = None, **where: Any
     ) -> StoreSelection:
@@ -1572,6 +1670,158 @@ class StoreView:
                 f"rows('{table}') takes a list of columns, got {columns!r}"
             )
         return StoreSelection(self._store, table, columns, where, self._actor_id)
+
+
+# --------------------------------------------------------------------------
+# Mass-read: selected data across turns, for analysis of completed runs
+# --------------------------------------------------------------------------
+
+
+def _history_snapshot(
+    turn_dir: object, actor_order: Optional[list[str]] = None
+) -> Optional[dict]:
+    """The freshest store snapshot in a turn directory, if any.
+
+    ``4-world-store.json`` holds the whole store after the Game Master step.
+    Per-actor ``2-actors/*-store.json`` files are saved sequentially as each
+    actor's writes apply, so each holds the cumulative state and only the
+    last-written one is complete -- they do not agree on contents. Prefer
+    the world file; otherwise take the last file present in the run's actor
+    order (from the run's ``config.json``), which is the order the files were
+    written in. Counters cannot identify it: they only increase on ``add``,
+    so an update/delete-only turn ties every snapshot. Snapshots are
+    self-describing (fields plus stamped derived values), so no schema is
+    needed to read them back. ``actor_order`` lets batch readers pass the
+    order once instead of re-reading config.json per turn.
+    """
+    import json
+    from pathlib import Path
+
+    turn_dir = Path(turn_dir)
+    world_file = turn_dir / "4-world-store.json"
+    if world_file.is_file():
+        try:
+            return json.loads(world_file.read_text(encoding="utf-8"))
+        except ValueError:
+            return None
+    actors_dir = turn_dir / "2-actors"
+    if not actors_dir.is_dir():
+        return None
+    by_actor = {
+        path.name[: -len("-store.json")]: path
+        for path in actors_dir.glob("*-store.json")
+    }
+    if not by_actor:
+        return None
+    order = actor_order if actor_order is not None else _snapshot_actor_order(turn_dir)
+    ranked = [by_actor[actor_id] for actor_id in order if actor_id in by_actor]
+    ranked.extend(
+        path for name, path in sorted(by_actor.items()) if name not in set(order)
+    )
+    for state_file in reversed(ranked):
+        try:
+            return json.loads(state_file.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+    return None
+
+
+def _snapshot_actor_order(turn_dir: object) -> list[str]:
+    """Actor ids from the run's config.json, in declaration order.
+
+    The turn directory's parent is the run directory; the order there is the
+    order the actor files were written in. Empty when unreadable, in which
+    case callers fall back to filename order.
+    """
+    import json
+    from pathlib import Path
+
+    try:
+        config = json.loads(
+            (Path(turn_dir).parent / "config.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return []
+    actors = config.get("actors") if isinstance(config, dict) else None
+    if not isinstance(actors, list):
+        return []
+    return [actor_id for actor_id in actors if isinstance(actor_id, str)]
+
+
+def read_table_history(
+    run_dir: object,
+    table: str,
+    record_id: Optional[str] = None,
+    column: Optional[str] = None,
+    turns: Optional[list[int] | tuple[int, ...]] = None,
+) -> list[dict[str, Any]]:
+    """One table's records across a run's completed turns.
+
+    Returns ``[{"turn": N, "records": [{id, fields, derived}, ...]}, ...]``
+    in turn order, reading each turn's persisted snapshot. With ``record_id``
+    and ``column``, returns ``[{"turn": N, "value": ...}, ...]`` for that
+    cell instead (stored fields first, stamped derived values second, missing
+    as None -- a removed or never-present record reads as None, not as zero).
+    ``turns`` optionally narrows to those turn numbers. Turns without any
+    snapshot are skipped, so a run that predates the store still yields the
+    turns that have one.
+    """
+    import re
+    from pathlib import Path
+
+    wanted = set(turns) if turns is not None else None
+    series: list[dict[str, Any]] = []
+    # config.json is identical for every turn: read the actor order once
+    # here rather than once per turn directory. (_snapshot_actor_order
+    # resolves config.json from a turn directory's parent, so it cannot
+    # take the run directory directly.)
+    order: list[str] = []
+    try:
+        run_config = json.loads(
+            (Path(run_dir) / "config.json").read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        run_config = {}
+    actors = run_config.get("actors") if isinstance(run_config, dict) else None
+    if isinstance(actors, list):
+        order = [a for a in actors if isinstance(a, str)]
+    turn_dirs: list[tuple[int, Path]] = []
+    for turn_dir in Path(run_dir).glob("turn-*"):
+        match = re.fullmatch(r"turn-(\d+)", turn_dir.name)
+        if not match:
+            continue
+        turn_dirs.append((int(match.group(1)), turn_dir))
+    # Sort numerically: lexicographic order puts turn-100 between turn-10
+    # and turn-11.
+    for turn, turn_dir in sorted(turn_dirs):
+        if wanted is not None and turn not in wanted:
+            continue
+        snapshot = _history_snapshot(turn_dir, actor_order=order)
+        if snapshot is None:
+            continue
+        entries = [
+            e for e in (snapshot.get("records") or [])
+            if e.get("table") == table and e.get("removed_turn") is None
+        ]
+        if record_id is not None and column is not None:
+            value: Any = None
+            for entry in entries:
+                if str(entry.get("id", "")).upper() == record_id.strip().upper():
+                    fields = entry.get("fields") or {}
+                    derived = entry.get("derived") or {}
+                    value = fields.get(column, derived.get(column))
+                    break
+            series.append({"turn": turn, "value": value})
+        else:
+            series.append({
+                "turn": turn,
+                "records": [
+                    {"id": e.get("id"), "fields": dict(e.get("fields") or {}),
+                     "derived": dict(e.get("derived") or {})}
+                    for e in entries
+                ],
+            })
+    return series
 
 
 # --------------------------------------------------------------------------
@@ -1633,6 +1883,57 @@ def render_store_file(
 def world_tables(schema: StoreSchema) -> list[str]:
     """Names of the run-owned tables, in declaration order."""
     return [name for name, table in schema.tables.items() if table.scope == "world"]
+
+
+# --------------------------------------------------------------------------
+# Info files: rich prose linked from the schema
+# --------------------------------------------------------------------------
+
+_H2_RE = re.compile(r"^##\s+(.+?)\s*$")
+
+
+def resolve_info_path(scenario_dir: object, info_file: str) -> object:
+    """Resolve a table's ``info_file`` against the scenario directory.
+
+    The schema parser already rejects absolute paths and ``..`` segments, so
+    this is the second half of the guard: resolve, then confirm the result
+    stays inside the scenario directory (symlinks included).
+    """
+    from pathlib import Path
+
+    base = Path(scenario_dir).resolve()
+    target = (base / info_file).resolve()
+    if target != base and base not in target.parents:
+        raise StoreSchemaError(
+            f"'info_file' '{info_file}' escapes the scenario directory"
+        )
+    return target
+
+
+def read_info_sections(path: object) -> dict[str, str]:
+    """Split an info file into ``{H2 title: body}`` sections.
+
+    H2-only, matching the v5 markdown standard: one section per record, headed
+    by the record id or name. Content before the first H2 is ignored (title
+    preamble). Titles are matched case-insensitively by callers.
+    """
+    from pathlib import Path
+
+    sections: dict[str, str] = {}
+    current: Optional[str] = None
+    buf: list[str] = []
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        match = _H2_RE.match(line)
+        if match:
+            if current is not None:
+                sections[current] = "\n".join(buf).strip()
+            current = match.group(1).strip()
+            buf = []
+        elif current is not None:
+            buf.append(line)
+    if current is not None:
+        sections[current] = "\n".join(buf).strip()
+    return sections
 
 
 # --------------------------------------------------------------------------
@@ -1763,7 +2064,7 @@ def render_world_store_file(
 # --------------------------------------------------------------------------
 
 _CALL_RE = re.compile(
-    r"\bstore(?:\.actor\(\s*['\"][^'\"]*['\"]\s*\))?"
+    r"\bstore(?:\.actor\([^()]*\))?"
     r"\.(?P<method>[a-z_]+)\(\s*(?P<args>[^)]*)\)",
     re.IGNORECASE,
 )
@@ -1771,7 +2072,7 @@ _CALL_RE = re.compile(
 # trailing reducer is part of the match so a bare rows() and a reduced one are
 # told apart at validation time.
 _ROWS_CHAIN_RE = re.compile(
-    r"\bstore(?:\.actor\(\s*['\"][^'\"]*['\"]\s*\))?"
+    r"\bstore(?:\.actor\([^()]*\))?"
     r"\.rows\(\s*(?P<args>[^)]*)\)\s*(?:\.\s*(?P<reducer>[a-z_]+))?",
     re.IGNORECASE,
 )
@@ -1908,6 +2209,65 @@ def find_store_references(text: str) -> list[StoreReference]:
     return references
 
 
+def _has_second_argument(raw: str) -> bool:
+    """Whether a ``store.…(...)`` call passes anything after its first argument."""
+    inside = raw[raw.find("(") + 1:]
+    if inside.endswith(")"):
+        inside = inside[:-1]
+    depth = 0
+    quote: Optional[str] = None
+    for index, char in enumerate(inside):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "'\"":
+            quote = char
+        elif char in "([{":
+            depth += 1
+        elif char in ")]}":
+            depth -= 1
+        elif char == "," and depth == 0:
+            return bool(inside[index + 1:].strip())
+    return False
+
+
+def _check_info_reference(
+    schema: StoreSchema, ref: StoreReference, where: str
+) -> list[str]:
+    """Validate one ``store.info('table', 'record')`` call."""
+    errors: list[str] = []
+    if ref.table is None:
+        errors.append(f"{where}: `{ref.raw}` — the table must be a quoted name")
+        return errors
+    table = schema.tables.get(ref.table)
+    if table is None:
+        errors.append(
+            f"{where}: `{ref.raw}` — unknown table '{ref.table}' "
+            f"(declared: {', '.join(sorted(schema.tables))})"
+        )
+        return errors
+    if not table.info_file:
+        errors.append(
+            f"{where}: `{ref.raw}` — table '{ref.table}' declares no info_file, "
+            "so there is no prose to render"
+        )
+    if ref.column is None and not _has_second_argument(ref.raw):
+        # A literal id is checked no further (runtime records may lack a
+        # section), and a variable one -- store.info('metrics', metric.id)
+        # inside a loop, the natural way to describe every record -- cannot
+        # be checked here at all. Only a missing record argument is an error.
+        errors.append(
+            f"{where}: `{ref.raw}` — name the record, "
+            f"e.g. store.info('{ref.table}', '<record id>') or a loop variable"
+        )
+    if ref.kwargs:
+        errors.append(
+            f"{where}: `{ref.raw}` — store.info takes no filters, "
+            "just a table and a record"
+        )
+    return errors
+
+
 def check_store_references(schema: StoreSchema, text: str, where: str) -> tuple[list[str], list[str]]:
     """Validate a template's ``store.…`` calls against the schema."""
     errors: list[str] = []
@@ -1924,10 +2284,14 @@ def check_store_references(schema: StoreSchema, text: str, where: str) -> tuple[
     itemised: set[str] = set()
 
     for ref in references:
-        if ref.method not in AGGREGATES:
+        if ref.method == "info":
+            info_errors = _check_info_reference(schema, ref, where)
+            errors.extend(info_errors)
+            continue
+        if ref.method not in (*AGGREGATES, "records"):
             errors.append(
                 f"{where}: `{ref.raw}` — unknown store operation '{ref.method}' "
-                f"(available: {', '.join(AGGREGATES)})"
+                f"(available: {', '.join(AGGREGATES)}, records, info)"
             )
             continue
         if ref.table is None:
@@ -1940,7 +2304,9 @@ def check_store_references(schema: StoreSchema, text: str, where: str) -> tuple[
                 f"(declared: {', '.join(sorted(schema.tables))})"
             )
             continue
-        if ref.method == "rows":
+        if ref.method == "records":
+            itemised.add(ref.table)
+        elif ref.method == "rows":
             itemised.add(ref.table)
             if ref.chained and ref.columns is not None:
                 _table, _cols, bare = _parse_rows_args(
@@ -2244,6 +2610,88 @@ def self_test() -> int:
             failures.append(f"schema '{label}' was accepted and should not have been")
         except StoreSchemaError:
             pass
+
+    # Info files: linked prose, not cells.
+    linked = parse_store_schema({"m": {"scope": "actor", "info_file": "docs/measures.md",
+                                       "columns": {"id": {"owner": "system"},
+                                                   "n": {"owner": "actor"}}}})
+    check("info_file parsed", linked.tables["m"].info_file, "docs/measures.md")
+    check("info_file in to_dict", linked.to_dict()["m"].get("info_file"),
+          "docs/measures.md")
+    for label, bad in (
+        ("absolute info_file", {"m": {"scope": "actor", "info_file": "/etc/measures.md",
+                                      "columns": {"id": {"owner": "system"},
+                                                  "n": {"owner": "actor"}}}}),
+        ("escaping info_file", {"m": {"scope": "actor", "info_file": "../measures.md",
+                                      "columns": {"id": {"owner": "system"},
+                                                  "n": {"owner": "actor"}}}}),
+        ("empty info_file", {"m": {"scope": "actor", "info_file": "  ",
+                                   "columns": {"id": {"owner": "system"},
+                                               "n": {"owner": "actor"}}}}),
+    ):
+        try:
+            parse_store_schema(bad)
+            failures.append(f"schema '{label}' was accepted and should not have been")
+        except StoreSchemaError:
+            pass
+    import tempfile
+    from pathlib import Path as _Path
+    with tempfile.TemporaryDirectory() as tmp:
+        info = _Path(tmp) / "measures.md"
+        info.write_text("# Measures\n\n## M1\nLarge build.\n\n## M2\nSmall pilot.\n",
+                        encoding="utf-8")
+        sections = read_info_sections(info)
+        check("info sections split", sorted(sections), ["M1", "M2"])
+        check("info section body", sections["M1"], "Large build.")
+        check("info path resolves", resolve_info_path(tmp, "measures.md"), info.resolve())
+        try:
+            resolve_info_path(tmp, "../outside.md")
+            failures.append("resolve_info_path accepted an escaping path")
+        except StoreSchemaError:
+            pass
+
+    # Mass-read across turns.
+    with tempfile.TemporaryDirectory() as run_tmp:
+        run = _Path(run_tmp)
+        for turn_no, level in ((1, 10), (2, 12)):
+            turn_dir = run / f"turn-{turn_no:02d}"
+            turn_dir.mkdir()
+            turn_dir.joinpath("4-world-store.json").write_text(json.dumps({
+                "turn": turn_no, "counters": {},
+                "records": [
+                    {"id": "M1", "table": "measures", "actor": "eu",
+                     "fields": {"cost": level}, "derived": {},
+                     "added_turn": 1, "removed_turn": None},
+                ],
+            }), encoding="utf-8")
+        (run / "turn-03").mkdir()
+        table_series = read_table_history(run_tmp, "measures")
+        check("history turns", [s["turn"] for s in table_series], [1, 2])
+        check("history skips snapshot-less turns", len(table_series), 2)
+        cell_series = read_table_history(run_tmp, "measures", "M1", "cost")
+        check("history cell values", [s["value"] for s in cell_series], [10, 12])
+        missing = read_table_history(run_tmp, "measures", "M9", "cost")
+        check("history missing reads None", [s["value"] for s in missing], [None, None])
+        narrowed = read_table_history(run_tmp, "measures", turns=[2])
+        check("history turn filter", [s["turn"] for s in narrowed], [2])
+        # Tied snapshots resolve by actor order, not filename order: with
+        # write order [b, a], a-store.json is freshest despite sorting first.
+        tie_dir = run / "turn-04"
+        tie_dir.mkdir()
+        for actor_id, level in (("b", 20), ("a", 21)):
+            tie_dir.joinpath(f"2-actors").mkdir(exist_ok=True)
+            tie_dir.joinpath(f"2-actors/{actor_id}-store.json").write_text(json.dumps({
+                "turn": 4, "counters": {},
+                "records": [
+                    {"id": "M1", "table": "measures", "actor": actor_id,
+                     "fields": {"cost": level}, "derived": {},
+                     "added_turn": 1, "removed_turn": None},
+                ],
+            }), encoding="utf-8")
+        _Path(run_tmp).joinpath("config.json").write_text(
+            json.dumps({"actors": ["b", "a"]}), encoding="utf-8")
+        tied = read_table_history(run_tmp, "measures", "M1", "cost", turns=[4])
+        check("history tie follows actor order", [s["value"] for s in tied], [21])
 
     # Reference checking against a template.
     errors, warnings = check_store_references(
