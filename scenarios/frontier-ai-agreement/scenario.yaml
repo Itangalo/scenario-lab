@@ -1,0 +1,108 @@
+name: "Negotiating a Frontier AI Agreement"
+description: "Negotiations between the United States, China and a group of middle powers on an international agreement about frontier AI. The talks can end in a signed agreement, in a breakdown or with nothing signed."
+start_date: "2027-01"
+# Required by the framework but never shown to the models: the prompt overrides
+# speak of sessions without a fixed length. Appears only in console output.
+time_scale: "1 month per turn"
+# Ten ordinary sessions. The eleventh is held only when topics A to E are
+# agreed when the tenth ends, so that the treaty can be read before anyone signs it.
+max_turns: 11
+
+actors:
+  - us-government
+  - china
+  - middle-powers
+
+negotiations:
+  enabled: true
+  rounds: 2
+  max_rounds: 2
+
+research_questions:
+  - id: rq_conditions
+    question: "Under what conditions do the United States, China and a group of middle powers sign a meaningful agreement limiting frontier AI development, and what does it contain?"
+    metrics: [signed_us, signed_china, signed_middle_powers, talks_open, strength_a, strength_b, strength_c, strength_d, strength_e, strength_f, strength_g, unresolved_references]
+  - id: rq_stumbling_blocks
+    question: "Which parts of an agreement are easy to agree on, and which are the stumbling blocks?"
+    metrics: [strength_a, strength_b, strength_c, strength_d, strength_e, strength_f, strength_g]
+    notes: "Read the clauses and the reasons for rejecting them in each turn's 4-world-store.md, not only the metrics."
+
+termination:
+  - id: agreement_signed
+    when: "signed_us >= 1 and signed_china >= 1 and signed_middle_powers >= 1"
+    description: "All three parties have signed the treaty in the same session"
+  - id: talks_collapsed
+    when: "talks_open <= 0"
+    description: "The United States or China has left the talks for good"
+  - id: no_agreement_in_time
+    when: "turn >= 10 and min(strength_a, strength_b, strength_c, strength_d, strength_e) <= 0"
+    description: "Ten sessions have passed without agreement on topics A to E"
+
+# The rules are the scenario's definitions of signing and rating; they stay put.
+rule_evolution:
+  freeze_until_turn: 11
+
+# The prompts turn these tables into the register of clauses: they number the
+# clauses within each topic (A-1, A-2 and so on), find each party's latest reply
+# and work out what is agreed. That block is the same in user-prompts/actor.md
+# and user-prompts/metrics-update.md. `read_register.py` shows it for a run.
+store:
+  topics:
+    scope: world
+    columns:
+      id:     {owner: system, type: text}
+      letter: {owner: world, type: text, required: true}
+      name:   {owner: world, type: text, required: true}
+    initial:
+      - fields: {letter: A, name: "What is limited, and where the limit goes"}
+      - fields: {letter: B, name: "Checking that the parties comply"}
+      - fields: {letter: C, name: "What happens when a limit is reached or broken"}
+      - fields: {letter: D, name: "Reporting serious AI incidents"}
+      - fields: {letter: E, name: "What the parties get from the agreement"}
+      - fields: {letter: F, name: "Other states: who may join and what they get"}
+      - fields: {letter: G, name: "Duration, review and withdrawal"}
+  # Written by the parties and never changed. The Game Master only gives a letter
+  # to clauses on new topics.
+  clauses:
+    scope: actor
+    columns:
+      id:         {owner: system, type: text}
+      topic:      {owner: actor, type: text, required: true}
+      topic_name: {owner: actor, type: text}
+      text:       {owner: actor, type: text, required: true, verbatim: true}
+      session:    {owner: system, type: turn}
+  # Clauses that are on the table from the start and that no party has proposed.
+  # Empty here; a variant fills it in. They come first under their letter.
+  drafts:
+    scope: world
+    columns:
+      id:      {owner: system, type: text}
+      topic:   {owner: world, type: text, required: true}
+      text:    {owner: world, type: text, required: true, verbatim: true}
+      source:  {owner: world, type: text, required: true}
+      session: {owner: system, type: turn}
+  # One row every time a party takes a position. The latest one counts.
+  replies:
+    scope: actor
+    columns:
+      id:       {owner: system, type: text}
+      clause:   {owner: actor, type: text, required: true}
+      position: {owner: actor, type: enum, values: [accept, reject], required: true}
+      reason:   {owner: actor, type: text}
+      session:  {owner: system, type: turn}
+  # What agreed clauses rely on and no agreed clause provides. Shown to the
+  # parties only at the final reading.
+  missing:
+    scope: world
+    columns:
+      id:        {owner: system, type: text}
+      clause:    {owner: world, type: text, required: true}
+      reference: {owner: world, type: text, required: true}
+
+llm:
+  # Holds to the parties' red lines better than Muse Ember 1.1, which signed every
+  # time. See design-notes.md. Override with --model.
+  model: openrouter:openai/gpt-6-luna
+  max_tokens_by_task:
+    actors: 7000    # full clauses on several topics, plus the memo
+    metrics: 5000

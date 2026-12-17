@@ -1,0 +1,4 @@
+- The talks are between three parties: the United States, China and the middle-power group. Only these three can sign.
+- The talks run for at most 10 sessions, plus one more for the final reading if topics A to E are agreed when the tenth ends. A session has no fixed length measured in time.
+- The treaty consists of the agreed clauses, word for word. Nothing else is part of it.
+- The middle-power group negotiates as one party. It includes the UK, EU, Canada, Japan and South Korea.

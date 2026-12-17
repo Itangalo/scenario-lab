@@ -1,0 +1,9 @@
+# The base scenario after a serious AI-powered attack on the financial system,
+# which happens just before session 1. Open issues on the table, no other events.
+base: "../scenario.yaml"
+name: "Negotiating a Frontier AI Agreement — After an AI Attack on the Financial System"
+description: "Negotiations between the United States, China and a group of middle powers on an international agreement about frontier AI. They take place in the shadow of an AI-powered attack that disrupted financial systems on three continents for six days just before the talks. The talks can end in a signed agreement, in a breakdown or with nothing signed."
+
+patches:
+  - resource: events
+    path: prior-incident.events.patch.md
