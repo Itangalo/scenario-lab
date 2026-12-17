@@ -1419,7 +1419,7 @@ def run_resolve_turn(
             new_metrics, narrative, new_summary, notepad, turn, time_period
         )
 
-        triggered = orchestrator.check_termination()
+        triggered = orchestrator.check_termination(turn)
         if triggered is not None:
             detail = f" – {triggered.description}" if triggered.description else ""
             print(f"\n■ Run ended at turn {turn}: {triggered.id}{detail}")

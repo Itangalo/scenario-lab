@@ -86,6 +86,7 @@ class StoreColumn:
     reporting_required: bool = False      # the writer reports this every turn
     range: Optional[tuple[float, float]] = None  # numeric columns only
     on_out_of_range: str = "clamp"        # "clamp" (and record) | "error"
+    verbatim: bool = False                # text only: keep every character
 
     @property
     def is_derived_map(self) -> bool:
@@ -160,6 +161,8 @@ class StoreSchema:
                     entry["required"] = True
                 if column.reporting_required:
                     entry["reporting_required"] = True
+                if column.verbatim:
+                    entry["verbatim"] = True
                 if column.range is not None:
                     entry["range"] = [column.range[0], column.range[1]]
                 if column.on_out_of_range != "clamp":
@@ -190,7 +193,7 @@ _TABLE_KEYS = {"scope", "columns", "reporting_required", "write_form", "initial"
                "info_file"}
 _COLUMN_KEYS = {"owner", "type", "required", "reporting_required",
                 "range", "on_out_of_range",
-                "values", "from", "map", "when_reached", "else"}
+                "values", "from", "map", "when_reached", "else", "verbatim"}
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]*$")
 
 
@@ -441,6 +444,14 @@ def _parse_column(table: str, name: object, spec: object) -> StoreColumn:
                     f"{where}: only a writer-owned column reports every turn"
                 )
             column.reporting_required = spec["reporting_required"]
+        if "verbatim" in spec:
+            if not isinstance(spec["verbatim"], bool):
+                raise StoreSchemaError(f"{where}: 'verbatim' must be true or false")
+            if col_type != "text" or owner not in ("actor", "world"):
+                raise StoreSchemaError(
+                    f"{where}: 'verbatim' is only meaningful on a text column someone writes"
+                )
+            column.verbatim = spec["verbatim"]
         if "range" in spec or "on_out_of_range" in spec:
             if col_type not in ("integer", "number", "turn"):
                 raise StoreSchemaError(
@@ -525,7 +536,12 @@ def normalize_value(column: StoreColumn, raw: object) -> Any:
     strings at load time. What will not normalise is rejected loudly rather
     than stored as something else.
     """
-    text = _DECORATION_RE.sub("", str(raw).strip())
+    if column.verbatim:
+        # Wording that others will hold the writer to: a closing full stop or
+        # an opening quotation mark is part of it, not decoration.
+        text = str(raw).strip()
+    else:
+        text = _DECORATION_RE.sub("", str(raw).strip())
     if not text:
         raise StoreCommandError(f"column '{column.name}' was given an empty value")
 
@@ -1526,16 +1542,21 @@ class StoreView:
         self._store = store
         self._actor_id = actor_id
 
-    def actor(self, actor_id: str) -> "StoreView":
+    def actor(self, actor_id: Optional[str]) -> "StoreView":
+        """The view scoped to one actor, or to every actor with ``none``."""
         return StoreView(self._store, actor_id)
 
     # -- internals (underscored, so the Jinja sandbox keeps them out of reach)
 
-    def _select(self, table: str, where: dict[str, Any]) -> list[StoreRecord]:
+    def _select_table(self, table: str) -> StoreTable:
         schema_table = self._store.schema.tables.get(table)
         if schema_table is None:
             known = ", ".join(sorted(self._store.schema.tables)) or "(none)"
             raise StoreSchemaError(f"unknown store table '{table}' (declared: {known})")
+        return schema_table
+
+    def _select(self, table: str, where: dict[str, Any]) -> list[StoreRecord]:
+        schema_table = self._select_table(table)
         if len(where) > 1:
             raise StoreSchemaError(
                 f"store queries take at most one filter, got {len(where)}: "
@@ -1609,6 +1630,22 @@ class StoreView:
             if title.strip().lower() == wanted:
                 return body
         return ""
+
+    def records(self, table: str, **where: Any) -> list[dict[str, Any]]:
+        """The same rows as plain data, for a template to loop over.
+
+        For what does not fit a table cell, such as a paragraph of text, and
+        for layouts of a scenario's own. Each record carries every column,
+        derived ones included, plus ``actor``, who wrote it. Takes the same
+        single filter as ``rows``; scope follows the view, so
+        ``store.actor(none).records(...)`` spans every actor.
+        """
+        columns = list(self._select_table(table).columns)
+        return [
+            {"actor": record.actor_id,
+             **{name: self._store.value(record, name) for name in columns}}
+            for record in self._select(table, where)
+        ]
 
     def rows(
         self, table: str, columns: Optional[list[str] | tuple[str, ...]] = None, **where: Any
@@ -2027,7 +2064,7 @@ def render_world_store_file(
 # --------------------------------------------------------------------------
 
 _CALL_RE = re.compile(
-    r"\bstore(?:\.actor\(\s*['\"][^'\"]*['\"]\s*\))?"
+    r"\bstore(?:\.actor\([^()]*\))?"
     r"\.(?P<method>[a-z_]+)\(\s*(?P<args>[^)]*)\)",
     re.IGNORECASE,
 )
@@ -2035,7 +2072,7 @@ _CALL_RE = re.compile(
 # trailing reducer is part of the match so a bare rows() and a reduced one are
 # told apart at validation time.
 _ROWS_CHAIN_RE = re.compile(
-    r"\bstore(?:\.actor\(\s*['\"][^'\"]*['\"]\s*\))?"
+    r"\bstore(?:\.actor\([^()]*\))?"
     r"\.rows\(\s*(?P<args>[^)]*)\)\s*(?:\.\s*(?P<reducer>[a-z_]+))?",
     re.IGNORECASE,
 )
@@ -2251,10 +2288,10 @@ def check_store_references(schema: StoreSchema, text: str, where: str) -> tuple[
             info_errors = _check_info_reference(schema, ref, where)
             errors.extend(info_errors)
             continue
-        if ref.method not in AGGREGATES:
+        if ref.method not in (*AGGREGATES, "records"):
             errors.append(
                 f"{where}: `{ref.raw}` — unknown store operation '{ref.method}' "
-                f"(available: {', '.join(AGGREGATES)})"
+                f"(available: {', '.join(AGGREGATES)}, records, info)"
             )
             continue
         if ref.table is None:
@@ -2267,7 +2304,9 @@ def check_store_references(schema: StoreSchema, text: str, where: str) -> tuple[
                 f"(declared: {', '.join(sorted(schema.tables))})"
             )
             continue
-        if ref.method == "rows":
+        if ref.method == "records":
+            itemised.add(ref.table)
+        elif ref.method == "rows":
             itemised.add(ref.table)
             if ref.chained and ref.columns is not None:
                 _table, _cols, bare = _parse_rows_args(

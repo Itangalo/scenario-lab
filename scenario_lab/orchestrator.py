@@ -430,7 +430,7 @@ class Orchestrator:
         """
         return self.cost_tracker.get_run_costs()
 
-    def check_termination(self) -> Optional["TerminationCondition"]:
+    def check_termination(self, turn: int = 0) -> Optional["TerminationCondition"]:
         """Return the first termination condition that now holds, if any.
 
         Evaluated in Python against current metric values, not by an LLM: whether
@@ -444,7 +444,8 @@ class Orchestrator:
 
         from .validator import eval_boolean_expression
 
-        context = {m.id: m.value for m in self.scenario.metrics.metrics.values()}
+        context: dict = {m.id: m.value for m in self.scenario.metrics.metrics.values()}
+        context["turn"] = turn
         for condition in conditions:
             try:
                 if eval_boolean_expression(condition.when, context):
@@ -3005,7 +3006,7 @@ def run_simulation(
             # Stop once the scenario's own finish line is crossed. Continuing
             # would spend money simulating a world whose answer is settled, and
             # invite the model to contradict it.
-            triggered = orchestrator.check_termination()
+            triggered = orchestrator.check_termination(turn)
             if triggered is not None:
                 detail = f" – {triggered.description}" if triggered.description else ""
                 print(f"\n■ Run ended at turn {turn}: {triggered.id}{detail}")

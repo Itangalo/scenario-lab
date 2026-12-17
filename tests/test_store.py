@@ -1372,3 +1372,72 @@ def test_read_table_history_orders_turns_numerically(tmp_path):
     assert [(s["turn"], s["value"]) for s in series] == [
         (9, 9), (10, 10), (11, 11), (100, 100),
     ]
+
+
+# --- records() and verbatim ------------------------------------------------
+
+
+def _notes_store(**text_options):
+    from scenario_lab.store import Store, StoreCommand, parse_store_schema
+
+    store = Store(parse_store_schema({"notes": {"scope": "actor", "columns": {
+        "id": {"owner": "system", "type": "text"},
+        "kind": {"owner": "actor", "type": "text"},
+        "text": {"owner": "actor", "type": "text", **text_options},
+        "since": {"owner": "system", "type": "turn"},
+    }}}))
+    for actor_id, kind in (("us", "a"), ("china", "a"), ("us", "b")):
+        store.apply(StoreCommand(
+            kind="add", table="notes",
+            assignments={"kind": kind, "text": '"Run" means X.\n\n(1) It ends here.'},
+        ), actor_id, 3)
+    return store
+
+
+def test_records_are_data_with_every_column_and_the_writer():
+    from scenario_lab.store import StoreView
+
+    first = StoreView(_notes_store(verbatim=True)).records("notes")[0]
+    assert first == {
+        "actor": "us", "id": "N1", "kind": "a", "since": 3,
+        "text": '"Run" means X.\n\n(1) It ends here.',
+    }
+
+
+def test_records_follow_scope_and_filter():
+    from scenario_lab.store import StoreView
+
+    view = StoreView(_notes_store(), "us")
+    assert [r["id"] for r in view.records("notes")] == ["N1", "N3"]
+    assert [r["id"] for r in view.actor(None).records("notes", kind="a")] == ["N1", "N2"]
+
+
+def test_text_is_stripped_of_decoration_unless_verbatim():
+    from scenario_lab.store import StoreView
+
+    plain = StoreView(_notes_store()).records("notes")[0]["text"]
+    assert plain.startswith("Run") and plain.endswith("here")
+
+
+def test_verbatim_is_for_written_text_and_survives_inheritance():
+    import pytest
+
+    from scenario_lab.loader import _store_schema_to_yaml
+    from scenario_lab.store import StoreSchemaError, parse_store_schema
+
+    schema = _notes_store(verbatim=True).schema
+    assert parse_store_schema(_store_schema_to_yaml(schema)).tables["notes"].columns["text"].verbatim
+    with pytest.raises(StoreSchemaError):
+        parse_store_schema({"n": {"columns": {
+            "id": {"owner": "system"}, "x": {"owner": "actor", "type": "number", "verbatim": True},
+        }}})
+
+
+def test_records_references_are_validated():
+    from scenario_lab.store import check_store_references
+
+    schema = _notes_store().schema
+    good = "{% for n in store.actor(none).records('notes', kind='a') %}{% endfor %}"
+    assert check_store_references(schema, good, "x") == ([], [])
+    assert check_store_references(schema, "{{ store.records('nots') }}", "x")[0]
+    assert check_store_references(schema, "{{ store.actor(none).records('notes', knd='a') }}", "x")[0]

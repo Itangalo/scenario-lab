@@ -374,6 +374,7 @@ Column fields:
 - `required` — actor-owned columns in actor tables, world-owned columns in world tables. An `add` missing one is rejected.
 - `reporting_required` — per column, or per table as `reporting_required: true` beside `scope`. Default off: omitted means unchanged. Set, the writer must report the value every turn and an omission is a fault that re-asks once; the outcome lands in the turn's changelog either way.
 - `range` — `[min, max]` or `{min: _, max: _}`, numeric columns only. Out-of-bounds values clamp into range with a note in the changelog; `on_out_of_range: error` rejects instead.
+- `verbatim` — text columns only. Keeps the text exactly as written. By default, quotation marks, asterisks and punctuation at either end are stripped, which suits names and labels but not wording that matters.
 - `from` plus either `map` or `when_reached`/`else` — derived columns only. `map` is a lookup on another column's value and must cover every value of an enum it reads. `when_reached`/`else` compares a `turn` column against the current turn. Derivation is one step deep: a derived column may not derive from another derived column.
 
 What the writer sends, under a `## Store changes` heading in its response:
@@ -396,7 +397,8 @@ What templates can read, in `metric-rules.md` and in prompt overrides:
 - `{{ store.rows('measures', ['id', 'name', 'cost_per_turn'], status='running') }}` — the same table narrowed to three columns, for the token and attention cost of wide rows
 - `{{ store.rows('measures', ['cost_per_turn'], status='running').sum }}`, and `.min`, `.max`, `.mean`, `.count` — reducers on the selector; a bare selector renders, a reduced one yields a number
 - one equality filter as a keyword argument: `store.rows('measures', ['cost_per_turn'], status='running').sum`
-- `store.actor('eu')` to scope a scenario-wide view to one actor
+- `store.actor('eu')` to scope a scenario-wide view to one actor, and `store.actor(none)` to read every actor's records from an actor's own prompt
+- `store.records('measures', status='running')` — the same rows as data, for a template to loop over: `{% for m in store.records('measures') %}{{ m.id }}: {{ m.name }}{% endfor %}`. Each record carries every column plus `actor`, who wrote it. For text that does not fit a table cell, and for layouts of a scenario's own
 - `store.info('measures', 'M1')` — one record's rich description from the table's `info_file` (titles match record ids case-insensitively; a record with no section reads as empty). This is the turn-prompt slice the proposal promises: render descriptions per record, never the whole file. The record may be a loop variable, e.g. `{% for m in ids %}{{ store.info('metrics', m) }}{% endfor %}`; a literal or variable id is accepted, a missing one is an error. The table must declare `info_file`; validation rejects anything else.
 
 There are no joins and no arithmetic between reducers, a second filter is a validation error, and a reducer other than `count` over anything but exactly one selected column is a validation error. **Render the rows beside any total** — the validator warns when a template aggregates over a table whose rows it never shows, because a number the reader cannot check against its terms is one they stop checking. The legacy `store.sum('measures', 'cost_per_turn', ...)` form still runs but new templates should use the selector.
@@ -571,6 +573,7 @@ termination:
 ```
 
 - `when` is evaluated in Python after each turn, against current metric values, using the same safe evaluator as event probability formulas. Arithmetic, comparisons, boolean operators, `min()` and `max()`, and metric references are allowed; nothing else is.
+- `turn`, the number of the turn just completed, is also available, so `turn >= 10 and progress < 1` gives a deadline that only binds when something is unfinished.
 - Conditions are checked in order and the first match ends the run.
 - Validation rejects unknown metric references and warns if a condition is already true at the starting values, which would end every run at turn 1.
 - The triggering condition is recorded in the run's `summary.json` under `termination`.
@@ -690,6 +693,7 @@ Recognized files:
 - `actor.md`
 - `metric-rules.md`
 - `metrics-update.md`
+- `summarize.md`
 - `constitutional-referee.md`
 - `constitutional-referee-correction.md`
 - `live_menu.md` (workshop menu generation)

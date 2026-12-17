@@ -641,6 +641,7 @@ def load_custom_user_prompts(scenario_dir: Path) -> dict[str, str]:
         "actor.md",
         "metric-rules.md",
         "metrics-update.md",
+        "summarize.md",
         "analysis.md",
         "cohort-comparison.md",
         "constitutional-referee.md",
@@ -1126,6 +1127,8 @@ def _store_schema_to_yaml(schema) -> dict:
                 entry["required"] = True
             if column.reporting_required:
                 entry["reporting_required"] = True
+            if column.verbatim:
+                entry["verbatim"] = True
             if column.range is not None:
                 entry["range"] = [column.range[0], column.range[1]]
             if column.on_out_of_range != "clamp":

@@ -940,6 +940,7 @@ def validate_termination(scenario: Scenario) -> Tuple[List[str], List[str]]:
 
     seen: set = set()
     context = {m.id: m.value for m in scenario.metrics.metrics.values()}
+    context["turn"] = 1
 
     for condition in conditions:
         if condition.id in seen:
