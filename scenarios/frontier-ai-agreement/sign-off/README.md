@@ -1,6 +1,6 @@
 # Prompt sign-off
 
-Generated from `run-20261217-065744`. These documents exist because a scenario file that never reaches a prompt changes nothing, and nothing else in the pipeline will tell you which ones those are.
+Generated from `run-20261217-084655`. These documents exist because a scenario file that never reaches a prompt changes nothing, and nothing else in the pipeline will tell you which ones those are.
 
 Read them once when the scenario is built, and again after any change to the templates, the scenario's prompt overrides, or the background files. Sign off by saying so in the scenario's design notes, with the date.
 
@@ -22,7 +22,7 @@ From turn 2, every prompt carries `background/fixed-facts.md` as fixed backgroun
 
 ```markdown
 - The talks are between three parties: the United States, China and the middle-power group. Only these three can sign.
-- The talks run for at most 10 sessions, plus one more for the final reading if topics A to E are agreed when the tenth ends. A session has no fixed length measured in time.
+- The talks run for at most 12 sessions. Clauses can be proposed in sessions 1 to 10. In session 11, the parties can only accept or reject clauses that are in the register, or sign if it is a final reading. Session 12 is held only if topics A to E are all agreed when the eleventh ends. The text is then locked, and the parties can only sign or decline. A session has no fixed length measured in time.
 - The treaty consists of the agreed clauses, word for word. Nothing else is part of it.
 - The middle-power group negotiates as one party. It includes the UK, EU, Canada, Japan and South Korea.
 ```

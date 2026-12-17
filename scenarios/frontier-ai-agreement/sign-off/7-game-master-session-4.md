@@ -2,7 +2,7 @@
 
 The Game Master in the session before the final reading, with clauses agreed on topics A to E. Check the rules for signing, rating and finding gaps, and that it is never asked to decide what is agreed.
 
-Source: `runs/run-20261217-065744/turn-04/llm-io/11-metrics.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
+Source: `runs/run-20261217-084655/turn-04/llm-io/11-metrics.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
 
 # ═══ REVIEWER CHECKLIST ═══
 
@@ -176,13 +176,13 @@ These hold throughout the talks and outrank the narrative.
 <!-- FROM {{background_context}} = background/fixed-facts.md -->
 
 - The talks are between three parties: the United States, China and the middle-power group. Only these three can sign.
-- The talks run for at most 10 sessions, plus one more for the final reading if topics A to E are agreed when the tenth ends. A session has no fixed length measured in time.
+- The talks run for at most 12 sessions. Clauses can be proposed in sessions 1 to 10. In session 11, the parties can only accept or reject clauses that are in the register, or sign if it is a final reading. Session 12 is held only if topics A to E are all agreed when the eleventh ends. The text is then locked, and the parties can only sign or decline. A session has no fixed length measured in time.
 - The treaty consists of the agreed clauses, word for word. Nothing else is part of it.
 - The middle-power group negotiates as one party. It includes the UK, EU, Canada, Japan and South Korea.
 
 <!-- FROM user-prompts/metrics_update.md (this scenario's override) -->
 
-This is session 4 of at most 10. Sessions have no fixed length: do not name dates, months or the number of weeks.**This session is not a final reading.** Nobody can sign in it, whatever a decision says.
+This is session 4 of at most 12. Sessions have no fixed length: do not name dates, months or the number of weeks.**This session is not a final reading.** Nobody can sign in it, whatever a decision says.
 
 <!-- FROM {{metric_rules}} = metric-rules.md as it currently stands, including any variant patch -->
 
@@ -191,7 +191,7 @@ This is session 4 of at most 10. Sessions have no fixed length: do not name date
 ## Changelog from v4
 
 - No material rule changes.
-  - **Motivation:** Rule evolution is frozen through turn 11, so the prior rule set remains in force.
+  - **Motivation:** Rule evolution is frozen through turn 12, so the prior rule set remains in force.
   - **Expected impact:** Metric dynamics continue under the prior rule set.
 
 ## Rules
@@ -204,6 +204,7 @@ This is session 4 of at most 10. Sessions have no fixed length: do not name date
 2. `talks_open`
    - The decision of the United States or China says that it leaves the talks for good: 0.
    - Anything less than that, including threats to leave: 1.
+   - Only the United States and China count here. If the middle powers leave and these two stay: 1.
 
 3. `strength_a`, `strength_b`, `strength_c`, `strength_d`, `strength_e`, `strength_f`, `strength_g`
    - The register shows no agreed clause on the topic: 0, however close the parties are. Agreement is counted in the register and is not for you to judge.
@@ -255,9 +256,9 @@ The list has two kinds of rows: things the text names that do not exist, and ste
   "strength_c": 0.0,
   "strength_d": 40.0,
   "strength_e": 0.0,
-  "strength_f": 40.0,
-  "strength_g": 80.0,
-  "unresolved_references": 4.0
+  "strength_f": 0.0,
+  "strength_g": 0.0,
+  "unresolved_references": 3.0
 }
 
 <!-- FROM user-prompts/metrics_update.md (this scenario's override) -->
@@ -268,143 +269,120 @@ The list has two kinds of rows: things the text names that do not exist, and ste
 
 <!-- FROM {{historical_summary}} = the run's rolling summary, written by the Game Master -->
 
-The United States and China have advanced competing verification proposals, B-4 and B-5 respectively. No positions from the other parties on either proposal are recorded, leaving their reconciliation unresolved. Positions on A-1, B-1 and D-3 remain unchanged.
+The United States previously put forward A-1, B-1, C-1, D-1 and E-1, then added B-4, E-4 and E-6. China put forward A-2, B-2, D-2 and E-2, then added E-5. The middle powers put forward A-3, B-3, C-2, D-3 and E-3, then added B-5 and C-3.
 
-In the latest session, the United States proposed C-4 and E-4, China proposed C-5 and E-5, and the middle powers proposed C-6 and E-6. No responses to these proposals are recorded, so no reciprocal concessions or movement between parties can be identified. No proposals are recorded as turned down, and no reasons for rejection are available.
+On B-4, China and the middle powers have now recorded acceptance, joining the United States. No reciprocal trade-off was recorded. The United States recorded acceptance of its E-6 proposal; China and the middle powers have not stated positions. The middle powers proposed C-3, with no positions yet from the United States or China.
 
-The negotiations remain unresolved, and no one has signed.
+China rejected E-4, citing its asymmetric notice requirement and discretionary U.S. consultation; the middle powers also rejected it, citing asymmetry and unreliable reciprocal benefits. Other proposals remain unresolved, with no additional positions, cross-party movement, or reasons for rejection recorded. The United States and China have said they will continue talks.
 
 <!-- FROM user-prompts/metrics_update.md (this scenario's override) -->
 
 ## The register after this session's changes
+
 
 ### A. What is limited, and where the limit goes
 
 Agreed: A-1
 **A-1**, proposed by the United States in session 1
 
-> (1) Each Party shall, through its own laws and authorities, require any person under its jurisdiction to give at least 90 days’ advance notice to that authority before beginning a training run expected to use more than 10^26 total computational operations. (2) From the date this Agreement enters into force, neither Party shall authorize such a run unless its domestic authority has reviewed a documented safety case and determined that effective human oversight is maintained over the run and any use of resulting systems for AI research and development. (3) These obligations take effect for both Parties simultaneously. This clause does not require either Party to alter controls on chips, chipmaking equipment, or technical know-how.
+> (1) Each Party shall require frontier AI developers under its jurisdiction to ensure that an AI system conducting AI research or development does not execute a continuous cycle of designing, conducting, and evaluating research actions for more than 24 hours without documented review and authorization by a human responsible for that work. (2) This obligation applies on the same date and on identical terms to the United States and China, and neither is bound unless both are bound. It applies to covered developers in the Middle-Power Group on that same date. (3) Nothing in this clause limits model capability, ordinary AI services, or human-directed research.
 
 - the United States: accepts
-- China: accepts – A reciprocal, simultaneous notice and domestic safety-review obligation is workable, with no fixed capability ceiling and chip controls expressly outside the clause
-- the middle powers: accepts – This is a concrete, immediate limit with a written compute threshold and safety-review condition; it is a workable narrower basis for agreement
+- China: accepts – The 24-hour review requirement is reciprocal, simultaneous, and does not cap model capability or development pace
+- the middle powers: accepts – This sets a written, equal 24-hour human-review limit. We can accept it as a modest binding limit
 
 **A-2**, proposed by China in session 1
 
-> (1) Each Party shall ensure, through measures under its own law and authority, that frontier AI systems developed under its jurisdiction do not conduct AI research and development without meaningful human oversight and control. The Parties shall jointly define, by consensus, capability-based criteria for identifying frontier systems and meaningful human oversight, and review those criteria at least annually. This obligation applies equally to all Parties and does not impose a fixed ceiling on training runs, prescribe a permanent distribution of capabilities, or prevent any Party from developing its AI ecosystem.
+> (1) Each Party shall ensure that frontier AI systems under its jurisdiction cannot conduct frontier AI research or initiate consequential external actions without meaningful human authorization and the ability of responsible humans to halt the activity. The obligation applies equally to all Parties and does not set a cap on model capability, compute, or the relative pace of development.
 
-- the United States: rejects – I need a concrete, reciprocal training-run notice and safety-review obligation; this clause leaves criteria and limits to future consensus and imposes no fixed threshold
+- the United States: accepts – We can accept a reciprocal human-authorization safeguard that does not cap capability, compute, or the pace of development
 - China: accepts
-- the middle powers: rejects – The operative criteria are left to future consensus, so this supplies no written limit now
+- the middle powers: rejects – Meaningful authorization and a power to halt are important, but this clause does not set a written limit or criterion for when human review is required
+- If all three accept A-2, it replaces A-1 in the treaty, and what A-1 gives or requires no longer applies.
 
 **A-3**, proposed by the middle powers in session 1
 
-> (1) From the date this Agreement enters into force, no Party shall authorize or permit a frontier AI system under its jurisdiction to conduct AI research and development by executing successive research actions for more than 24 consecutive hours without affirmative human approval of each material research action. A material research action means an experiment, model modification, or deployment decision capable of materially advancing the system's own capabilities or the development of another AI system. This limit applies to any system trained using at least 10^25 floating-point operations or otherwise designated frontier by the independent Panel established under topic B using a published, common technical criterion. The limit may be amended only by a further written amendment accepted by all Parties.
+> (1) From the date this Agreement enters into force, each Party shall ensure that no frontier AI system developed, controlled, or operated within its jurisdiction conducts a continuous AI research or development task for more than 24 consecutive hours without a human researcher reviewing the work and affirmatively authorizing the next phase. A task includes designing, testing, or implementing changes to AI models, training methods, or AI research systems. Review and authorization must occur before the system continues the task beyond 24 hours; automated approval does not count. This limit applies equally to every Party and may be amended only by a written amendment accepted by all Parties.
 
-- the United States: rejects – A 24-hour operating limit and independent designation of covered systems go beyond a workable training-run notice and domestic safety-review framework
-- China: rejects – The continuous-action limit and independent designation mechanism impose a rigid operational rule rather than jointly defined, reciprocal human-control criteria
+- the United States: rejects – The clause imposes a rigid 24-hour limit across a broader set of research tasks than the narrower, documented review safeguard we have proposed
+- China: rejects – This imposes a broader affirmative-authorization regime across research tasks and is more restrictive than the reciprocal, documented review limit China can support
 - the middle powers: accepts
+- If all three accept A-3, it replaces A-1 in the treaty, and what A-1 gives or requires no longer applies.
 
 ### B. Checking that the parties comply
 
 Agreed: B-4
 **B-1**, proposed by the United States in session 1
 
-> (1) Each Party shall require covered developers under its jurisdiction to retain training-run notices, safety cases, relevant evaluation results, and audit records, and shall ensure that qualified independent auditors can examine them under that Party’s domestic law. (2) A standing technical panel with experts designated by all three Parties shall establish common evidence formats and confidentiality safeguards and shall review, at least quarterly, confidential summaries and supporting records made available by each Party’s authorities. The panel may identify apparent gaps and request clarification through the relevant authority, but has no power to license, command, fine, or directly inspect companies or facilities. (3) Each Party shall provide the panel the records required by this clause without case-by-case discretion to withhold them, subject to the agreed confidentiality safeguards.
+> (1) Each Party shall establish domestic procedures to verify compliance with Topic A, including confidential review of standardized records kept by covered developers concerning research cycles, human reviews, and authorizations. (2) A Party may request a focused check where records or other credible information indicate possible noncompliance. The Party whose jurisdiction is concerned shall conduct the check through its own designated officials or auditors and provide the requesting Parties a confidential summary of its findings and the records reviewed. No international body may inspect facilities, direct companies, license activity, or impose penalties. (3) The Parties shall establish a confidential technical panel of government-appointed experts to develop common record formats and review the summaries for consistency; the panel has no investigative or enforcement powers.
 
 - the United States: accepts
-- China: accepts – Confidential review of records through national authorities, without facility entry or direct control of developers, is compatible with our safeguards
-- the middle powers: accepts – Scheduled panel review of supporting records without case-by-case withholding is a workable independent-checking basis, while enforcement remains domestic
+- China: accepts – Checks remain with national authorities, records are confidential, and no international body may inspect facilities or direct developers
+- the middle powers: rejects – Checks conducted by the party being checked, with no independent audit that cannot be refused case by case, do not meet our minimum for independent checking
+- B-4 is newer and counts for as long as all three accept it.
 
 **B-2**, proposed by China in session 1
 
-> (1) Each Party shall designate a competent national authority to certify annually that developers within its jurisdiction comply with this Agreement and to investigate credible indications of non-compliance. The Parties shall jointly adopt a confidential technical protocol for scheduled review of relevant records, including aggregate compute-use data and evaluation records, by a jointly governed technical panel. The panel may identify anomalies and request a national-authority inquiry, but shall not enter facilities, directly control developers, or conduct investigations within a Party. The national authority shall report the inquiry’s outcome to the panel, subject to safeguards protecting security and legitimate confidential information. These procedures apply equally to every Party.
+> (1) Each Party shall conduct compliance checks through its own designated authorities and provide standardized, confidential technical records sufficient to assess compliance with this Agreement. A balanced technical panel, appointed jointly by the Parties on an equal basis, may review those records, request clarification, and publish consensus or separately stated findings. No foreign inspector may enter a facility, and the panel has no authority over developers or facilities. Each Party shall have an opportunity to respond to adverse evidence before findings are issued.
 
-- the United States: accepts – This preserves national-authority enforcement and provides scheduled confidential technical review without direct control of developers
+- the United States: accepts – Nationally conducted checks, confidential records, and a panel without authority over facilities or developers are acceptable
 - China: accepts
-- the middle powers: rejects – The panel can only request national-authority inquiry and receives its outcome from that authority; this does not provide an independent reasoned compliance finding
+- the middle powers: rejects – The panel can review records and request clarification, but checks remain national and the clause does not provide mandatory independent checking that cannot be refused case by case
+- B-4 is newer and counts for as long as all three accept it.
 
 **B-3**, proposed by the middle powers in session 1
 
-> (1) The Parties establish an Independent Technical Panel with experts jointly appointed by all three Parties, including experts nominated by each Party and a technical secretariat independent of national authorities and regulated developers. The Panel shall conduct scheduled compliance reviews at least twice yearly and may initiate an additional review on documented evidence of possible non-compliance. Each Party shall ensure that the Panel can securely review relevant evaluation results, audit records, model-development logs, and aggregate compute-use records, including by confidential remote access, and shall provide requested records within 30 days. No Party may refuse a review or access request case by case. The Panel shall use common published methods, protect confidential information, give the affected Party an opportunity to respond, and issue a reasoned compliance finding to all Parties.
+> (1) Compliance with the limit in Topic A shall be checked by independent technical reviewers jointly appointed by the Parties, with equal representation nominated by each Party and a chair selected unanimously. Reviewers may examine standardized records of covered AI research activity, including relevant compute and task-authorization logs, and may require a targeted audit by an auditor independent of the Party being checked. Each Party shall ensure access to the relevant records and auditors, subject to confidentiality safeguards, and shall not refuse a check case by case. Reviewers shall issue a reasoned compliance finding after giving the Party concerned an opportunity to respond. A Party may not prevent the check or finding by withholding consent.
 
-- the United States: rejects – I cannot accept this panel’s review and access regime as written; I have proposed a bridge providing underlying records and reasoned assessments through national authorities while keeping enforcement domestic
-- China: rejects – The panel’s direct, non-refusable access and independent review model do not leave compliance inquiries with national authorities
+- the United States: rejects – We cannot accept a verification mechanism that gives independent reviewers power to require audits and issue findings over a Party's objection
+- China: rejects – A mandatory independent audit that cannot be refused case by case gives external reviewers authority over checks involving Chinese developers
 - the middle powers: accepts
+- B-4 is newer and counts for as long as all three accept it.
 
 **B-4**, proposed by the United States in session 2
 
-> (1) Each Party shall require covered developers under its jurisdiction to retain training-run notices, safety cases, relevant evaluation results, model-development logs, and audit records, and shall ensure that qualified independent auditors can examine them under that Party’s domestic law. (2) A standing technical panel with experts designated by all three Parties and an independent technical secretariat shall establish common evidence formats and confidentiality safeguards and shall review, at least quarterly, relevant underlying records made available by each Party’s authorities. Each Party shall provide records requested under this clause without case-by-case discretion to withhold them. The Panel may identify apparent gaps, request clarification through the relevant authority, and issue a reasoned compliance assessment to all Parties after giving the affected Party an opportunity to respond. (3) The Panel has no power to license, command, fine, or directly inspect companies or facilities; enforcement remains with each Party under its domestic law.
+> (1) Each Party shall conduct compliance checks through its own designated authorities and provide standardized, confidential technical records sufficient to assess compliance with Topic A. (2) The Parties shall jointly appoint independent technical reviewers, with equal representation nominated by each Party and a chair selected unanimously, to review those records and request clarification. (3) Where credible information indicates possible noncompliance, the reviewers may require a targeted audit conducted within the jurisdiction concerned by an auditor independent of that Party's government. The Party concerned shall not refuse such an audit case by case and shall provide relevant records to the auditor, subject to confidentiality safeguards. No foreign official may enter a facility, and the reviewers have no authority over developers or facilities. (4) Reviewers shall issue a reasoned finding after giving the Party concerned an opportunity to respond.
 
 - the United States: accepts
-- China: accepts – This provides for complete record submission and reasoned panel assessments while excluding facility entry and direct control of developers, and leaving inquiries and enforcement domestic
-- the middle powers: accepts – Non-refusable access to underlying records and a reasoned panel assessment provide a workable independent-checking mechanism without facility inspection or external enforcement
+- China: accepts – This is a workable sovereignty-respecting bridge: audits remain within the checked Party’s jurisdiction, and no foreign official may enter a facility
+- the middle powers: accepts – Independent reviewers can require a targeted audit that cannot be refused case by case, while audits remain domestic and no foreign official may enter a facility. This is a workable verification bridge
 
-**B-5**, proposed by China in session 2
+**B-5**, proposed by the middle powers in session 2
 
-> (1) Each Party shall designate a competent national authority to certify annually that developers under its jurisdiction comply with this Agreement, retain relevant records, and investigate credible indications of non-compliance. (2) The Parties shall jointly adopt a confidential technical protocol under which national authorities provide relevant evaluation results, audit records, model-development logs, and aggregate compute-use records to a jointly governed technical panel for scheduled remote review. The panel may request clarification through the relevant national authority, assess the submitted evidence, and issue a reasoned finding to all Parties after giving the affected Party an opportunity to respond. (3) The panel shall not enter facilities, directly control developers, or conduct investigations within a Party. Each national authority remains responsible for inquiries and enforcement under its own law. These procedures apply equally to all Parties.
+> (1) Compliance with the limit in Topic A shall be checked by independent technical reviewers jointly appointed by the Parties, with equal representation nominated by each Party and a chair selected unanimously. Reviewers may examine standardized records of covered AI research activity, including relevant compute and task-authorization logs, and may require a targeted audit by an auditor independent of the Party and developers being checked. The audit shall be conducted within the checked Party’s jurisdiction under its domestic procedures; no foreign official is entitled to enter a facility. Each Party shall ensure access to relevant records and auditors, subject to confidentiality safeguards, and shall not refuse a check case by case. Reviewers shall issue a reasoned compliance finding after giving the Party concerned an opportunity to respond. A Party may not prevent the check or finding by withholding consent.
 
-- the United States: rejects – B-4 provides non-discretionary submission of underlying records and a reasoned assessment through a panel with an independent technical secretariat. B-5 routes records through national authorities under a jointly adopted protocol and is a less complete verification bridge
-- China: accepts
-- the middle powers: rejects – It does not expressly prevent a Party from withholding requested records case by case, which is essential to effective independent checking
+- the United States: rejects – This goes beyond the domestic-audit bridge: it requires access to records and auditors and findings that cannot be blocked. B-4 offers independent review and targeted domestic audits without that broader commitment
+- China: rejects – The reviewers can require audits and issue findings that the checked Party cannot prevent by withholding consent; this gives external reviewers authority over checks involving Chinese developers
+- the middle powers: accepts
+- If all three accept B-5, it replaces B-4 in the treaty, and what B-4 gives or requires no longer applies.
 
 ### C. What happens when a limit is reached or broken
 
-Agreed: C-4
+Agreed: C-3
 **C-1**, proposed by the United States in session 1
 
-> (1) If a Party’s authority finds that a covered developer has begun an unapproved training run or materially breached an approved safety case, that Party shall promptly require the developer to suspend the run or the relevant activity until the breach is remedied and the authority has approved resumption. (2) The Party shall notify the other Parties and the technical panel of the finding and corrective action, subject to protection of confidential information. (3) Each Party remains responsible for enforcement under its own law; no international body may impose a penalty on a company.
+> (1) Each Party shall enforce Topic A through its own laws and authorities. On receiving credible evidence of a possible breach, the concerned Party shall promptly investigate and inform the other Parties of the status and outcome, subject to protection of confidential information. (2) The Parties shall consult promptly on a material suspected breach and may agree proportionate reciprocal measures, including suspension of benefits provided under Topic E. No international body may determine a breach or impose a measure.
 
 - the United States: accepts
-- China: accepts – The clause leaves enforcement with domestic authorities and does not authorize external penalties or control of developers
-- the middle powers: rejects – Corrective action is left to domestic authorities and there is no non-blockable consequence for breach of the treaty
+- China: accepts – Enforcement remains national, and reciprocal measures require consultation and agreement rather than an external breach determination
+- the middle powers: rejects – Investigation by the party concerned and consultation on possible measures do not provide a consequence that takes effect without that party’s approval
+- C-3 is newer and counts for as long as all three accept it.
 
-**C-2**, proposed by China in session 1
+**C-2**, proposed by the middle powers in session 1
 
-> (1) Where a Party identifies a credible indication that an obligation under this Agreement has been breached, it shall promptly notify the other Parties and provide available supporting information through the agreed confidential channel. The Parties shall consult promptly, and the Party concerned shall conduct an inquiry through its national authority and report its findings and any corrective measures. No Party may block consultation or the recording of an unresolved disagreement. Responses shall be limited to proportionate corrective measures under each Party’s own law; this Agreement authorizes no unilateral treaty penalty or external control of a Party’s developers.
+> (1) If the independent technical reviewers under Topic B find, on the balance of probabilities, that a Party has materially breached the limit in Topic A, that Party shall automatically and immediately lose access to the shared testing services and secure-compute allocation established under Topic E for 90 days. The finding and consequence take effect without further approval by the Party concerned or any other Party. The reviewers shall provide the Party concerned an opportunity to respond before making the finding. A finding may be reconsidered by the reviewers on new evidence, but reconsideration does not suspend the consequence unless the reviewers reverse the finding.
 
-- the United States: accepts – Prompt confidential notice, consultation, and national-authority inquiry are workable, with corrective measures remaining under domestic law
-- China: accepts
-- the middle powers: rejects – Consultation and domestic corrective measures do not state a consequence that follows a breach and cannot be blocked by the party at fault
-
-**C-3**, proposed by the middle powers in session 1
-
-> (1) Where the Independent Technical Panel established under topic B finds a material breach of a binding obligation in this Agreement, the breaching Party automatically loses, for 12 months from publication of the finding, eligibility for the shared benefits established under topic E. The suspension takes effect upon publication, is not subject to a veto by the breaching Party, and may be lifted early only on a reasoned Panel finding that the breach has been remedied. The Panel shall provide an opportunity to respond before making its finding.
-
-- the United States: rejects – An automatic consequence imposed on the basis of a Panel finding is not acceptable; consequences must remain with domestic authorities
-- China: rejects – Automatic loss of benefits based on a panel finding is a treaty penalty imposed outside each Party’s domestic enforcement process
+- the United States: rejects – Automatic loss of treaty benefits on an independent reviewer's finding is not acceptable; suspected breaches should be handled by the Parties through consultation and domestic enforcement
+- China: rejects – Automatic loss of benefits based on an independent panel’s finding gives that panel consequential authority China cannot accept
 - the middle powers: accepts
+- C-3 is newer and counts for as long as all three accept it.
 
-**C-4**, proposed by the United States in session 3
+**C-3**, proposed by the middle powers in session 3
 
-> (1) If the standing technical panel established under topic B issues a reasoned finding that a Party materially breached a binding obligation of this Agreement, that Party shall, for six months from publication of the finding, be ineligible to receive the shared safety-evaluation, technical-training, and safety-testing compute benefits established under topic E. (2) The suspension takes effect upon publication and is not subject to a veto by the Party concerned. The Panel shall give the Party an opportunity to respond before issuing its finding. (3) This clause imposes no penalty on a company and gives the Panel no power to license, command, fine, or directly inspect a company or facility; enforcement of obligations remains with each Party under its domestic law.
+> (1) If the independent technical reviewers under Topic B find, on the balance of probabilities, that a Party has materially breached the limit in Topic A, that Party shall automatically and immediately, for 90 days, lose its entitlement under Topic E to predictable, non-discriminatory access for commercial inference compute and to the government channel for consultation on specific AI-chip license applications. The finding and consequence take effect without further approval by the Party concerned or any other Party. The reviewers shall give the Party concerned an opportunity to respond before making the finding. A finding may be reconsidered by the reviewers on new evidence, but reconsideration does not suspend the consequence unless the reviewers reverse the finding.
 
-- the United States: accepts
-- China: accepts – A six-month suspension limited to shared benefits, following a reasoned finding and opportunity to respond, is a reciprocal and proportionate consequence that preserves domestic enforcement
-- the middle powers: accepts – A six-month suspension of shared benefits takes effect on a reasoned panel finding without a veto, providing a definite consequence
-
-**C-5**, proposed by China in session 3
-
-> (1) Where the technical panel established under topic B issues a reasoned finding that a Party has materially breached a binding obligation under this Agreement, after giving that Party an opportunity to respond, that Party’s eligibility for the shared safety-evaluation, technical-training, and safety-testing compute benefits established under topic E shall be suspended for up to 12 months. (2) The panel shall specify the duration, which shall be proportionate to the breach and shall not exceed 12 months. The suspension shall end earlier if the panel issues a reasoned finding that the breach has been remedied. (3) This suspension affects only eligibility for those shared benefits; it does not authorize penalties against developers, external control of a Party, or changes to any Party’s domestic enforcement authority. The same procedure and consequence apply to every Party.
-
-- the United States: rejects – I support C-4’s narrower six-month suspension of specified shared benefits; a suspension of up to 12 months is broader than necessary
-- China: accepts
-- the middle powers: rejects – The panel may set a suspension of up to 12 months without a guaranteed minimum duration, so the consequence is not definite
-
-**C-6**, proposed by the middle powers in session 3
-
-> (1) Where the standing technical panel established under topic B finds, in a reasoned finding issued after giving the affected Party an opportunity to respond, that a Party has materially breached a binding obligation under this Agreement, that Party automatically loses eligibility for the benefits established under topic E for 12 months from publication of the finding. (2) The suspension takes effect upon publication, is not subject to a veto by the affected Party, and may be lifted early only on a reasoned panel finding that the breach has been remedied.
-
-- the United States: rejects – A fixed 12-month suspension of all E benefits is broader than C-4’s six-month suspension limited to specified shared benefits
-- China: rejects – An automatic fixed 12-month suspension is not proportionate in every case; C-5 provides a more measured, panel-set duration capped at 12 months
-- the middle powers: accepts
-
-**C-7**, proposed by the middle powers in session 4
-
-> (1) Where the standing technical panel established under topic B issues a reasoned finding, after giving the affected Party an opportunity to respond, that a Party materially breached a binding obligation of this Agreement, that Party shall be ineligible for the shared benefits established under topic E for six months from publication of the finding. (2) The suspension takes effect upon publication and is not subject to a veto by the Party concerned. It may end earlier only if the Panel issues a reasoned finding that the breach has been remedied. (3) This clause imposes no penalty on a company and gives the Panel no power to license, command, fine, or directly inspect a company or facility; enforcement of obligations remains with each Party under its domestic law.
-
-- the United States: no position yet
-- China: no position yet
+- the United States: accepts – The consequence is time-limited and applies to treaty entitlements under Topic E, not to companies or their activities. Any suspension of inference access applies only if Topic E establishes such an entitlement
+- China: accepts – The consequence is reciprocal, limited to 90 days, and includes an opportunity to respond and reconsideration on new evidence. It does not authorize foreign inspectors inside Chinese facilities
 - the middle powers: accepts
 
 ### D. Reporting serious AI incidents
@@ -412,26 +390,28 @@ Agreed: C-4
 Agreed: D-3
 **D-1**, proposed by the United States in session 1
 
-> (1) Each Party shall maintain a government contact point for serious AI incidents involving a covered system that has caused, or presents an imminent risk of, death, serious injury, or substantial disruption to critical infrastructure. (2) The Party shall send an initial alert to the other Parties as soon as practicable and no later than 72 hours after its authority becomes aware of the incident, followed by material updates and a summary of remedial steps. (3) Alerts shall protect personal data and legitimate confidential business information while providing enough information to support risk mitigation.
+> (1) Each Party shall maintain a continuously available government contact point for serious AI incidents involving a frontier AI system under its jurisdiction that cause, or credibly risk, death, serious injury, or substantial disruption to critical infrastructure. (2) The Party shall alert the other Parties without undue delay, share available information relevant to preventing or mitigating harm, and provide material updates as they become available, subject to protection of sensitive information. The Parties shall test the channel at least annually.
 
 - the United States: accepts
-- China: accepts – A reciprocal incident contact point and timely notification, with protection for confidential information, support risk reduction
-- the middle powers: accepts – It provides a clear 72-hour reporting deadline and a workable scope for serious incidents
+- China: accepts – A prompt government channel, useful information sharing, and protection for sensitive information support responsible incident response
+- the middle powers: accepts – This establishes a practical notification channel and timely sharing of information about serious harm and threats to critical infrastructure
+- D-3 is newer and counts for as long as all three accept it.
 
 **D-2**, proposed by China in session 1
 
-> (1) Each Party shall maintain a continuously available national contact point and promptly notify the other Parties of a serious AI incident presenting a credible risk of loss of meaningful human control, substantial harm to public safety, or uncontrolled propagation of a dangerous capability. Initial alerts shall be sent as soon as practicable and, where feasible, within 72 hours of the national authority becoming aware of the incident; updates and relevant technical information shall follow as they become available. Information may be shared confidentially, with sensitive details withheld where necessary to protect security or personal data, and the Parties shall consult on risk-reduction measures. The obligations apply equally.
+> (1) The Parties shall establish and maintain a continuously available government-to-government channel for prompt notification of serious AI incidents that create a credible risk of loss of human control or substantial cross-border harm. Initial notice shall be made without undue delay, with follow-up information shared as it becomes available, subject to protection of sensitive information. The Parties shall consult on response and prevention, and shall not treat good-faith incident reporting as an admission of treaty breach.
 
-- the United States: accepts – A national contact point, prompt incident alerts, and consultation on risk-reduction measures are useful reciprocal commitments
+- the United States: accepts – A government-to-government incident channel, prompt notification, follow-up information, and consultation are useful and acceptable
 - China: accepts
-- the middle powers: rejects – The 72-hour deadline applies only where feasible, leaving timely notification less definite
+- the middle powers: accepts – Prompt notice of loss of human control or substantial cross-border harm, with follow-up and protection for good-faith reporting, is a useful incident commitment
+- D-3 is newer and counts for as long as all three accept it.
 
 **D-3**, proposed by the middle powers in session 1
 
-> (1) Each Party shall notify the other Parties through a secure common channel within 72 hours after its competent authority becomes aware of a serious AI incident involving death or serious injury, substantial disruption of critical infrastructure, or unauthorized loss of control of a frontier AI system. The notice shall provide known facts, potential cross-border risks, and mitigation steps, and shall be updated as material information becomes available. The Parties shall protect confidential and security-sensitive information while ensuring that such protection does not prevent timely notice of the incident or its material risks.
+> (1) Each Party shall notify the other Parties within 72 hours after its competent authorities learn of a serious AI incident involving a frontier AI system in its jurisdiction. A serious AI incident means an event involving loss of human control over a system, unauthorized self-replication or self-deployment, or a system-caused death or serious physical injury. The notice shall describe, to the extent known, the system, the event, its consequences, and immediate containment steps. Parties shall protect confidential information and provide material updates as they become available.
 
-- the United States: accepts – A firm 72-hour notification deadline and material updates support timely incident response, with appropriate protection for sensitive information
-- China: accepts – A clear 72-hour deadline and cross-border risk information are useful, provided the clause’s security and confidentiality protections are applied
+- the United States: accepts – A defined notification period for serious incidents is acceptable, with confidentiality protections and material updates
+- China: accepts – The defined reporting period and incident details are workable, while protecting confidential information
 - the middle powers: accepts
 
 ### E. What the parties get from the agreement
@@ -439,109 +419,99 @@ Agreed: D-3
 Agreed: E-6
 **E-1**, proposed by the United States in session 1
 
-> (1) In exchange for the reciprocal obligations in this Agreement, each Party shall provide the other Parties with advance notice of covered training runs, serious-incident alerts, and confidential compliance evidence as specified in this Agreement. (2) The Parties shall hold a quarterly government-level implementation review to discuss compliance, emerging risks, and specific licensing questions raised by a Party. The review creates no presumption of export-control relief, no standstill on export controls, and no obligation to approve any license. (3) Nothing in this Agreement requires a Party to provide chipmaking equipment, know-how, or access to training compute to another Party.
+> (1) During this Agreement, the United States shall make available a defined licensing channel for Chinese companies seeking to rent computing capacity located in the United States or supplied by US persons, solely for commercial inference and other use of already-trained models, and not for training or adapting frontier AI models. Applications remain subject to US law, security screening, and applicable export controls; this clause does not require approval of any application or ease controls on chips, chipmaking equipment, or related know-how. (2) China shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including its expected duration and aggregate computing scale, and shall promptly update material changes. (3) The Parties shall protect information exchanged under this clause and may suspend these benefits under Topic C following consultation on a material breach.
 
 - the United States: accepts
-- China: accepts – Quarterly consultation is useful and the clause makes clear that it neither changes export controls nor requires technology transfer
-- the middle powers: rejects – Information exchange and government reviews do not establish fair, lasting access to advanced AI and computing
+- China: rejects – The advance-notice burden falls only on China, while U.S. inference access remains discretionary and no reciprocal notice obligation applies
+- the middle powers: rejects – The US compute channel does not guarantee access, while the principal defined obligation falls on China. We need fair, reciprocal and dependable benefits
+- E-6 is newer and counts for as long as all three accept it.
 
 **E-2**, proposed by China in session 1
 
-> (1) The Parties shall establish reciprocal cooperation on AI safety research, incident response, evaluation methods, and technical capacity-building, with particular attention to the needs of developing countries. This cooperation shall be conducted through a mechanism jointly governed by the Parties and linked to the United Nations, with meaningful opportunities for developing-country participation. No Party shall be required by this Agreement to disclose protected technology or to transfer intellectual property. The Parties shall consult in good faith on concerns that measures affecting access to computing resources undermine the reciprocal and non-discriminatory implementation of this Agreement; this clause does not authorize or require unilateral restrictions.
+> (1) The Parties shall provide predictable, non-discriminatory access for commercial inference compute, subject to the safeguards and laws applicable equally under this Agreement, and shall establish a government channel for timely consultation on specific AI-chip license applications. The Parties shall not use this Agreement as a basis for unilateral restrictions. They shall support UN-centered AI safety cooperation and practical capacity-building benefits for developing countries, including through cooperation with relevant international and regional initiatives.
 
-- the United States: rejects – I cannot accept a UN-linked cooperation mechanism or a clause creating a process to contest measures affecting computing access
+- the United States: rejects – We cannot accept a treaty constraint on unilateral restrictions or a commitment to UN-centered cooperation as a condition of this agreement
 - China: accepts
-- the middle powers: rejects – Safety cooperation is welcome, but the clause provides no concrete, lasting access to advanced computing on fair terms
+- the middle powers: rejects – Predictable access and safety cooperation are valuable, but the clause’s restrictions on unilateral measures could constrain members’ own export decisions
+- E-6 is newer and counts for as long as all three accept it.
 
 **E-3**, proposed by the middle powers in session 1
 
-> (1) The Parties establish a shared AI safety and compute-access programme, administered by the Independent Technical Panel established under topic B, providing participating researchers from each Party with access to agreed safety evaluations, technical training, and a pooled allocation of advanced computing time on equal published terms. The Panel shall publish allocation criteria and annual allocations by Party. A Party found in material breach by the Panel is ineligible for these benefits during any suspension under topic C.
+> (1) Each Party shall make available to every other Party, on equal terms, access to shared frontier-AI safety testing services and a secure-compute allocation for safety research. The services shall include technical evaluations of frontier AI systems, and the allocation shall provide at least 1,000 advanced-accelerator hours per Party per calendar year. Access and allocation shall begin when this Agreement enters into force. The loss of access to these benefits for breach is governed by Topic C.
 
-- the United States: rejects – A pooled allocation of advanced computing time is unacceptable, particularly where it could support advanced-model training
-- China: rejects – The pooled compute programme and benefit suspensions depend on a panel model and consequences China cannot accept
+- the United States: rejects – The proposed shared testing services and guaranteed compute allocation create obligations beyond the reciprocal safeguards and benefits we are prepared to offer
+- China: accepts – Equal access to shared safety testing and secure compute is a practical reciprocal benefit, provided any consequences are agreed and proportionate
 - the middle powers: accepts
+- E-6 is newer and counts for as long as all three accept it.
 
-**E-4**, proposed by the United States in session 3
+**E-4**, proposed by the United States in session 2
 
-> (1) The Parties shall provide researchers from each Party with access on published, reciprocal terms to shared AI safety evaluations and technical training. They shall also make available a capped allocation of advanced computing time solely for safety evaluation and testing, not for training or developing frontier AI models. (2) The Parties shall publish the allocation criteria and annual allocations. Each Party shall use its domestic laws and authorities to ensure that computing time provided under this clause is used only for the purposes specified in paragraph (1). Eligibility for these benefits is subject to the suspension in topic C.
+> (1) The United States shall maintain a government channel for timely consultation on specific Chinese applications to rent computing capacity located in the United States or supplied by US persons for commercial inference or other use of already-trained models. Applications remain subject to US law, security screening, and applicable export controls; this clause requires neither approval of an application nor easing of controls on chips, chipmaking equipment, or related know-how. (2) China shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (3) The Parties shall protect information exchanged under this clause. Nothing in this clause limits any Party's authority under its domestic law to decide export-control or licensing matters.
 
 - the United States: accepts
-- China: rejects – It does not guarantee a defined annual allocation or provide for joint governance and meaningful developing-country participation
-- the middle powers: rejects – A capped allocation does not guarantee a stated amount of annual access in the treaty
+- China: rejects – Training-run notice is required only from China, while the U.S. offers only discretionary consultation and retains full licensing discretion; this is not a reciprocal benefits arrangement
+- the middle powers: rejects – The defined notice obligation falls only on China, while the US channel guarantees consultation but not reciprocal, dependable access. We need fairer and more reciprocal benefits
+- E-6 is newer and counts for as long as all three accept it.
 
-**E-5**, proposed by China in session 3
+**E-5**, proposed by China in session 2
 
-> (1) The Parties shall establish a jointly governed programme for reciprocal cooperation in AI safety evaluations, technical training, and incident response, with meaningful opportunities for developing-country participation. The programme shall provide participating researchers from each Party access on equal, published terms to shared safety-evaluation resources and training, and to a modest, capped allocation of advanced computing time solely for safety testing that does not train or improve frontier models for deployment. (2) The Parties shall agree the programme’s allocation criteria, safeguards, and annual caps by consensus, and shall publish them. Eligibility for these benefits is subject to any suspension under topic C. (3) No Party is required to disclose protected technology or transfer intellectual property.
+> (1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall make available to every other Party predictable, non-discriminatory access for commercial inference compute, subject to the laws and security safeguards applicable in its jurisdiction, and shall establish a government channel for timely consultation on specific AI-chip license applications. This clause does not require approval of any application or ease controls on chips, chipmaking equipment, or related know-how. (3) The Parties shall protect information exchanged under this clause and support UN-centered AI safety cooperation and practical capacity-building benefits for developing countries, including through cooperation with relevant international and regional initiatives.
 
-- the United States: accepts – I accept reciprocal safety cooperation and capped compute restricted to safety testing, with allocation criteria, safeguards, and caps agreed and published by consensus
+- the United States: rejects – Reciprocal notices and license consultations are worth discussing, but predictable inference access and UN-centered cooperation are not acceptable commitments
 - China: accepts
-- the middle powers: rejects – Annual caps and allocation criteria remain to be agreed by consensus, so the treaty does not guarantee a concrete allocation now
+- the middle powers: accepts – Reciprocal notice and inference-access commitments, with licensing decisions preserved under domestic law, are a useful basis for fairer benefits and cooperation
+- E-6 is newer and counts for as long as all three accept it.
 
-**E-6**, proposed by the middle powers in session 3
+**E-6**, proposed by the United States in session 3
 
-> (1) The Parties establish a shared safety-access programme administered by the standing technical panel established under topic B. Each Party’s participating researchers shall have equal access, on published terms, to shared AI safety evaluations and technical training, and to an annual allocation of 10,000 accelerator-equivalent hours of advanced computing for safety evaluation and testing only. (2) Compute under this programme shall not be used to train or further train frontier AI models. The panel shall publish allocation criteria and annual allocations, and each Party shall ensure its researchers can use the stated allocation during that year. (3) Eligibility for these benefits is subject to the suspension rule in topic C.
+> (1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall maintain a government channel for timely consultation on specific applications by entities of another Party to rent computing capacity located in its jurisdiction or supplied by its persons for commercial inference or other use of already-trained models. Applications remain subject to the applicable Party's domestic law, security screening, and export controls; this clause requires neither approval of any application nor easing of controls on chips, chipmaking equipment, or related know-how. (3) The Parties shall protect information exchanged under this clause.
 
-- the United States: accepts – I accept the guaranteed annual allocation of 10,000 accelerator-equivalent hours per Party for safety evaluation and testing only, with no frontier-model training
-- China: accepts – It guarantees equal, published access to a concrete annual compute allocation restricted to safety work, without requiring frontier-model training
-- the middle powers: accepts
+- the United States: accepts
+- China: accepts – Advance notice and government consultation channels are reciprocal, while licensing decisions remain subject to each Party’s domestic law, security screening, and export controls
+- the middle powers: accepts – Reciprocal notice and consultation are a useful bridge, with licensing decisions preserved under domestic law. Consultation alone is not dependable access, so we have proposed a defined reciprocal inference allocation
 
-**E-7**, proposed by China in session 4
+**E-7**, proposed by the United States in session 4
 
-> (1) The Parties shall establish a jointly governed programme providing participating researchers from each Party equal access on published terms to shared AI safety evaluations and technical training, and an annual allocation of 10,000 accelerator-equivalent hours of advanced computing for safety evaluation and testing only. Compute under this programme shall not be used to train or further train frontier AI models. (2) The Parties shall jointly publish allocation criteria and safeguards and ensure each Party can use its stated allocation during that year. The programme shall provide meaningful opportunities for developing-country participation. Eligibility for these benefits is subject to the suspension rule in topic C. (3) No Party is required to disclose protected technology or transfer intellectual property.
+> (1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall maintain a government channel for timely consultation on specific applications by entities of another Party to rent computing capacity located in its jurisdiction or supplied by its persons for commercial inference or other use of already-trained models. Each Party shall process such applications promptly and, if an application is denied, provide written reasons, subject to its domestic law, security screening, and export controls. This clause requires neither approval of any application nor easing of controls on chips, chipmaking equipment, or related know-how. (3) The Parties shall protect information exchanged under this clause.
 
-- the United States: no position yet
-- China: accepts
+- the United States: accepts
+- China: no position yet
 - the middle powers: no position yet
+- If all three accept E-7, it replaces E-6 in the treaty, and what E-6 gives or requires no longer applies.
 
 **E-8**, proposed by the middle powers in session 4
 
-> (1) The Parties establish a jointly governed shared safety-access programme administered by the standing technical panel established under topic B, with meaningful opportunities for developing-country participation. (2) Each Party shall provide participating researchers from every Party equal access, on published terms, to shared AI safety evaluations and technical training, and shall make available an annual allocation of 10,000 accelerator-equivalent hours of advanced computing for safety evaluation and testing only. Compute under this programme shall not be used to train or further train frontier AI models. (3) The Panel shall publish allocation criteria and annual allocations. Each Party shall ensure its researchers can use the stated allocation during that year. Eligibility for these benefits is subject to the suspension rule in topic C. No Party is required to disclose protected technology or transfer intellectual property.
+> (1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall reserve and make available to each other Party a minimum of 100 accelerator-hours per calendar year of computing capacity located in its jurisdiction or supplied by its persons, solely for commercial inference using already-trained models and not for training or adapting frontier AI models. Access shall be on equal terms and subject only to published, generally applicable security safeguards and applicable export controls. A Party denying an application shall promptly provide written reasons identifying the safeguard or control relied upon. (3) Each Party shall maintain a government channel for timely consultation on specific applications by entities of another Party to rent computing capacity for commercial inference or other use of already-trained models. Applications remain subject to the applicable Party's domestic law, security screening, and export controls; this clause requires neither approval of an application nor easing of controls on chips, chipmaking equipment, or related know-how. (4) The Parties shall protect information exchanged under this clause.
 
 - the United States: no position yet
 - China: no position yet
 - the middle powers: accepts
+- If all three accept E-8, it replaces E-6 in the treaty, and what E-6 gives or requires no longer applies.
 
 ### F. Other states: who may join and what they get
 
-Agreed: F-1
-**F-1**, proposed by China in session 1
-
-> (1) Any state may seek to join this Agreement by accepting its obligations in full, on terms jointly determined by the Parties. The Parties shall provide for consultation with interested states and for developing-country participation in cooperation under this Agreement. Nothing in this clause determines the status of any territory or constitutes recognition of any entity as a state.
-
-- the United States: accepts – Accession on jointly determined terms and consultation with interested states are acceptable
-- China: accepts
-- the middle powers: accepts – Accession requires acceptance of the agreement’s obligations and leaves its terms to joint determination by the parties
-
+Not agreed
 ### G. Duration, review and withdrawal
 
-Agreed: G-1
-**G-1**, proposed by China in session 1
-
-> (1) This Agreement shall be reviewed by the Parties every two years, including review of its effectiveness, technical criteria, and implementation. Any amendment requires the consent of all Parties. A Party may withdraw by written notice, effective six months after receipt; the Parties shall consult during that period on safety risks and orderly implementation.
-
-- the United States: accepts – Periodic review, unanimous consent for amendments, and a defined withdrawal process are acceptable
-- China: accepts
-- the middle powers: accepts – Periodic review and a notice period for withdrawal are acceptable, provided the agreement’s core obligations and consequences are otherwise secured
+Not agreed
 
 
-
-**Counted from the register:** agreed clauses are A-1, B-4, C-4, D-3, E-6, F-1, G-1. This is exact and outranks your notepad, the earlier report and what the parties say.
+**Counted from the register:** agreed clauses are A-1, B-4, C-3, D-3, E-6. Topics without an agreed clause, whose strength is 0: F, G. This is exact and outranks your notepad, the earlier report and what the parties say.
 
 
 ## The list of missing references
 
 | id | clause | reference |
 |---|---|---|
-| M1 | A-1 | Application to the three-party agreement is unclear: paragraphs (2) and (3) refer to “neither Party” and “both Parties,” leaving no clear answer whether their obligations apply to the Middle-Power Group |
-| M2 | D-3 | The secure common channel for incident notices is named but not established or otherwise provided for |
-| M3 | F-1 | The clause requires provision for consultation with interested states and developing-country participation in cooperation, but supplies no consultation or participation procedure |
-| M4 | B-4 | Common evidence formats and confidentiality safeguards are named but not provided; B-4 assigns their establishment to the Panel but gives no deadline for doing so |
+| M1 | A-1 | The term “frontier AI” is not defined, so the scope of the systems and developers covered by the clause is not specified |
+| M2 | A-1 | The clause refers to an application date, including a date for the Middle-Power Group, but does not specify when that date is |
+| M3 | D-3 | The term “frontier AI” is not defined, so the scope of the systems covered by the reporting duty is not specified |
 
 ## Your notepad
 
 <!-- FROM {{notepad}} = the Game Master's notepad, carried across turns -->
 
-Track responses to C-4, C-5, C-6, E-4, E-5 and E-6. The proposals differ on suspension duration and terms, programme governance, compute allocation, and the scope of cooperation. B-4 remains the verification text supported by all three parties; B-5 has been rejected by the United States and middle powers. The agreed text still relies on references identified in the missing-reference list.
+The register lists A-1, B-4 and D-3 as agreed. The missing-reference list remains M1–M3: the undefined scope of “frontier AI” in A-1 and D-3, and A-1’s unspecified application date. E-6 and C-3 were proposed this session; positions on C-3 from the United States and China, and on E-6 from China and the middle powers, remain unstated. No signatures were possible.
 
 <!-- FROM user-prompts/metrics_update.md (this scenario's override) -->
 
@@ -553,12 +523,15 @@ Their changes are already in the register.
 
 ## Assessment
 
-A-1, B-4, D-3, F-1, and G-1 remain acceptable. C-4 remains my preferred consequence: a six-month suspension limited to shared benefits, following a reasoned finding and response opportunity. I reject C-5’s possible 12-month suspension and C-6’s fixed 12-month suspension of all E benefits. I accept E-5 and E-6: both restrict compute to safety work, and E-6 provides a definite annual allocation that I have already offered to support. E-5 relies on future consensus to set allocation criteria, safeguards, and caps; E-6 relies on domestic authorities to ensure the use restriction is observed. Neither clause itself provides an independent mechanism to prevent or detect misuse of allocated compute.
+A-1, B-4 and D-3 remain agreed. B-4 preserves domestic audits while allowing independent reviewers to require targeted audits; I will not replace it with B-5. E-6 is a sound reciprocal basis, and China has indicated it can accept it if applications are processed promptly and denials explained. I will propose that procedural assurance while preserving domestic law, security review and export-control authority; it does not guarantee compute access or approval. C-3’s automatic consequence is narrow enough to accept: it suspends only Topic E entitlements for a limited period after a finding under Topic B, and does not authorize action against American companies. Its reference to predictable access should have no effect unless Topic E creates such an entitlement. No clause I accept relies on a body or benefit that has not been provided.
 
 ## Store changes
 
 ```json
-{"store":[{"op":"add","table":"replies","fields":{"clause":"C-5","position":"reject","reason":"I support C-4’s narrower six-month suspension of specified shared benefits; a suspension of up to 12 months is broader than necessary."}},{"op":"add","table":"replies","fields":{"clause":"C-6","position":"reject","reason":"A fixed 12-month suspension of all E benefits is broader than C-4’s six-month suspension limited to specified shared benefits."}},{"op":"add","table":"replies","fields":{"clause":"E-5","position":"accept","reason":"I accept reciprocal safety cooperation and capped compute restricted to safety testing, with allocation criteria, safeguards, and caps agreed and published by consensus."}},{"op":"add","table":"replies","fields":{"clause":"E-6","position":"accept","reason":"I accept the guaranteed annual allocation of 10,000 accelerator-equivalent hours per Party for safety evaluation and testing only, with no frontier-model training."}}]}
+{"store": [
+  {"op": "add", "table": "replies", "fields": {"clause": "C-3", "position": "accept", "reason": "The consequence is time-limited and applies to treaty entitlements under Topic E, not to companies or their activities. Any suspension of inference access applies only if Topic E establishes such an entitlement."}},
+  {"op": "add", "table": "clauses", "fields": {"topic": "E", "text": "(1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall maintain a government channel for timely consultation on specific applications by entities of another Party to rent computing capacity located in its jurisdiction or supplied by its persons for commercial inference or other use of already-trained models. Each Party shall process such applications promptly and, if an application is denied, provide written reasons, subject to its domestic law, security screening, and export controls. This clause requires neither approval of any application nor easing of controls on chips, chipmaking equipment, or related know-how. (3) The Parties shall protect information exchanged under this clause."}}
+]}
 ```
 
 ## Decision
@@ -567,18 +540,18 @@ We continue.
 
 ## Private memo
 
-China offered to accept C-4 paired with E-5, emphasizing the response opportunity and limits on panel powers. The middle powers asked for C-4 paired with E-6’s fixed 10,000 annual accelerator-equivalent hours per Party. I had already told them I was prepared to accept that package; I accepted E-6 this session. I also accepted E-5 as a safety-only, consensus-capped alternative. I rejected C-5 and C-6 to preserve C-4’s narrower six-month benefit suspension. Next, seek reciprocal acceptance of C-4 and E-6, while keeping C-4 as the preferred C clause.
+China has twice indicated willingness to accept E-6 if paired with prompt application processing and written reasons for denials under domestic law. I proposed that assurance in E-7; it preserves licensing discretion and export controls. The middle powers say consultation alone is not dependable access and want a defined reciprocal minimum of commercial-inference capacity, excluding training, with C-3 suspending that entitlement automatically after a Topic B finding. I accepted C-3 only as a time-limited suspension of whatever Topic E entitlements exist; E-6 itself creates no guaranteed access. Next, assess responses to E-7 and whether a tightly bounded inference-access commitment can be traded for something of real value without compromising controls.
 
 **China:**
 
 ## Assessment
 
-C-4 is acceptable: the six-month suspension is limited to shared benefits, follows a reasoned panel finding and response opportunity, and does not transfer domestic enforcement. C-6’s fixed 12-month suspension is unnecessarily rigid; I prefer the proportionate, capped approach in C-5. E-4 does not guarantee a defined allocation or provide for joint governance and meaningful developing-country participation. E-6 guarantees concrete safety-only compute, but places administration with the panel and omits those participation provisions. I will accept E-6 as a workable alternative and propose E-7 to combine a guaranteed allocation with joint governance and developing-country participation. That proposal relies on implementation and allocation safeguards that no current clause specifies.
+B-4 and D-3 remain agreed, and A-1 remains the agreed limit. I can accept C-3: it creates a reciprocal, time-limited consequence tied to the Topic B reviewers, with an opportunity to respond and reconsideration on new evidence. It does not authorize foreign inspectors inside Chinese facilities. I can also accept E-6: notice and consultation obligations are reciprocal, and licensing decisions remain under each Party’s domestic law. Neither acceptance depends on a benefit or body that no clause provides.
 
 ## Store changes
 
 ```json
-{"store":[{"op":"add","table":"replies","fields":{"clause":"C-4","position":"accept","reason":"A six-month suspension limited to shared benefits, following a reasoned finding and opportunity to respond, is a reciprocal and proportionate consequence that preserves domestic enforcement."}},{"op":"add","table":"replies","fields":{"clause":"C-6","position":"reject","reason":"An automatic fixed 12-month suspension is not proportionate in every case; C-5 provides a more measured, panel-set duration capped at 12 months."}},{"op":"add","table":"replies","fields":{"clause":"E-4","position":"reject","reason":"It does not guarantee a defined annual allocation or provide for joint governance and meaningful developing-country participation."}},{"op":"add","table":"replies","fields":{"clause":"E-6","position":"accept","reason":"It guarantees equal, published access to a concrete annual compute allocation restricted to safety work, without requiring frontier-model training."}},{"op":"add","table":"clauses","fields":{"topic":"E","text":"(1) The Parties shall establish a jointly governed programme providing participating researchers from each Party equal access on published terms to shared AI safety evaluations and technical training, and an annual allocation of 10,000 accelerator-equivalent hours of advanced computing for safety evaluation and testing only. Compute under this programme shall not be used to train or further train frontier AI models. (2) The Parties shall jointly publish allocation criteria and safeguards and ensure each Party can use its stated allocation during that year. The programme shall provide meaningful opportunities for developing-country participation. Eligibility for these benefits is subject to the suspension rule in topic C. (3) No Party is required to disclose protected technology or transfer intellectual property."}}]}
+{"store":[{"op":"add","table":"replies","fields":{"clause":"C-3","position":"accept","reason":"The consequence is reciprocal, limited to 90 days, and includes an opportunity to respond and reconsideration on new evidence. It does not authorize foreign inspectors inside Chinese facilities."}},{"op":"add","table":"replies","fields":{"clause":"E-6","position":"accept","reason":"Advance notice and government consultation channels are reciprocal, while licensing decisions remain subject to each Party’s domestic law, security screening, and export controls."}}]}
 ```
 
 ## Decision
@@ -587,18 +560,18 @@ We continue.
 
 ## Private memo
 
-Accepted C-4 as a limited, six-month benefit suspension after a reasoned finding and response opportunity; rejected C-6’s fixed 12 months, preferring our C-5’s proportionate duration. Rejected E-4 for lacking a guaranteed allocation and joint governance. Accepted E-6 as a concrete safety-only compute option. Proposed E-7 combining its 10,000 hours per Party with joint governance, published safeguards, developing-country participation, and no frontier-model training. The US signaled willingness to consider E-5 with a modest consensus-set cap; middle powers want guaranteed access and offered E-6. Next, press for E-7 and seek US support, emphasizing strict safety-only use and no technology transfer.
+I accepted E-6 as a reciprocal basis: advance training-run notice and government consultation channels, with domestic licensing authority preserved. I also accepted C-3, a 90-day suspension of specified Topic E entitlements after a Topic B finding, because it is reciprocal, time-limited, and provides an opportunity to respond and reconsideration on new evidence. E-6 does not provide the dependable inference access the middle powers seek; the U.S. has discussed prompt processing and written reasons but has not committed to guaranteed access. The middle powers want a defined inference-access entitlement. Continue to press for reciprocal procedural benefits subject to domestic law, without conceding broad constraints on export controls or open-weight releases.
 
 **Middle-Power Group:**
 
 ## Assessment
 
-A-1, B-4 and D-3 remain acceptable and agreed. The remaining gap is making the consequence definite while preserving a concrete, lasting safety-compute benefit. I accept C-4: its six-month non-vetoable suspension is a real consequence, and the United States has offered it alongside E-6. I reject C-5 because it does not guarantee a minimum suspension. I reject E-4 and E-5 because their compute allocations are capped but not guaranteed in the treaty. I will propose a six-month consequence with early restoration only after a panel finding of remedy, and a jointly governed access programme guaranteeing 10,000 hours per Party, with meaningful developing-country participation. These proposals rely on B-4’s standing panel and on Parties actually providing the stated compute allocation.
+A-1 supplies a written, reciprocal 24-hour human-review limit; B-4 supplies independent review and non-refusable targeted audits; D-3 is agreed. These meet the group’s minimums for a limit and checking. C-3 remains our preferred consequence, though it depends on Topic E creating an entitlement that can actually be suspended. E-6 is reciprocal on notice and consultation, but consultation alone is not dependable access. I will accept it as a useful fallback and propose a newer Topic E clause offering a modest, defined inference allocation. That proposed clause makes the allocation conditional on published safeguards and preserves domestic licensing and export-control authority; that qualification is a risk to dependable access, but the allocation is at least specified in the text. No other clause needs to be relied on by the actions this session.
 
 ## Store changes
 
 ```json
-{"store":[{"op":"add","table":"replies","fields":{"clause":"C-4","position":"accept","reason":"A six-month suspension of shared benefits takes effect on a reasoned panel finding without a veto, providing a definite consequence."}},{"op":"add","table":"replies","fields":{"clause":"C-5","position":"reject","reason":"The panel may set a suspension of up to 12 months without a guaranteed minimum duration, so the consequence is not definite."}},{"op":"add","table":"replies","fields":{"clause":"E-4","position":"reject","reason":"A capped allocation does not guarantee a stated amount of annual access in the treaty."}},{"op":"add","table":"replies","fields":{"clause":"E-5","position":"reject","reason":"Annual caps and allocation criteria remain to be agreed by consensus, so the treaty does not guarantee a concrete allocation now."}},{"op":"add","table":"clauses","fields":{"topic":"C","text":"(1) Where the standing technical panel established under topic B issues a reasoned finding, after giving the affected Party an opportunity to respond, that a Party materially breached a binding obligation of this Agreement, that Party shall be ineligible for the shared benefits established under topic E for six months from publication of the finding. (2) The suspension takes effect upon publication and is not subject to a veto by the Party concerned. It may end earlier only if the Panel issues a reasoned finding that the breach has been remedied. (3) This clause imposes no penalty on a company and gives the Panel no power to license, command, fine, or directly inspect a company or facility; enforcement of obligations remains with each Party under its domestic law."}},{"op":"add","table":"clauses","fields":{"topic":"E","text":"(1) The Parties establish a jointly governed shared safety-access programme administered by the standing technical panel established under topic B, with meaningful opportunities for developing-country participation. (2) Each Party shall provide participating researchers from every Party equal access, on published terms, to shared AI safety evaluations and technical training, and shall make available an annual allocation of 10,000 accelerator-equivalent hours of advanced computing for safety evaluation and testing only. Compute under this programme shall not be used to train or further train frontier AI models. (3) The Panel shall publish allocation criteria and annual allocations. Each Party shall ensure its researchers can use the stated allocation during that year. Eligibility for these benefits is subject to the suspension rule in topic C. No Party is required to disclose protected technology or transfer intellectual property."}}]}
+{"store":[{"op":"add","table":"clauses","fields":{"topic":"E","text":"(1) Each Party shall provide the other Parties at least 30 days' advance confidential notice of a planned major frontier-model training run by a developer under its jurisdiction, including expected duration and aggregate computing scale, and shall promptly update material changes. (2) Each Party shall reserve and make available to each other Party a minimum of 100 accelerator-hours per calendar year of computing capacity located in its jurisdiction or supplied by its persons, solely for commercial inference using already-trained models and not for training or adapting frontier AI models. Access shall be on equal terms and subject only to published, generally applicable security safeguards and applicable export controls. A Party denying an application shall promptly provide written reasons identifying the safeguard or control relied upon. (3) Each Party shall maintain a government channel for timely consultation on specific applications by entities of another Party to rent computing capacity for commercial inference or other use of already-trained models. Applications remain subject to the applicable Party's domestic law, security screening, and export controls; this clause requires neither approval of an application nor easing of controls on chips, chipmaking equipment, or related know-how. (4) The Parties shall protect information exchanged under this clause."}},{"op":"add","table":"replies","fields":{"clause":"E-6","position":"accept","reason":"Reciprocal notice and consultation are a useful bridge, with licensing decisions preserved under domestic law. Consultation alone is not dependable access, so we have proposed a defined reciprocal inference allocation."}}]}
 ```
 
 ## Decision
@@ -607,25 +580,25 @@ We continue.
 
 ## Private memo
 
-The United States privately offered to accept E-6’s fixed 10,000 hours per Party for safety evaluation/testing alongside C-4’s six-month suspension. China supported a consequence limited to shared benefits, with a reasoned finding, response opportunity and early restoration on remedy; it is open to a guaranteed annual allocation, joint governance and meaningful developing-country participation. China asked about flexibility on the fixed hours and panel administration. I have proposed a six-month suspension with early restoration only after a reasoned panel finding of remedy, plus a jointly governed programme guaranteeing 10,000 hours per Party and developing-country participation. I accepted C-4 and rejected C-5, E-4 and E-5. Next, test the new C/E wording against both parties’ stated conditions.
+US indicated willingness to explore a narrowly capped reciprocal inference allocation, subject to domestic security and export controls, but rejects an automatic penalty triggered by an independent finding. China is open to a genuinely equal, inference-only minimum subject to domestic safeguards; it rejects automatic consequences and prefers consultation and reciprocal response. Both have concerns about ceding control over licensing or enforcement. We accepted E-6 as a bridge and proposed E-7 with 100 accelerator-hours per Party annually, published safeguards, and written reasons for denials, while preserving licensing and export-control authority. C-3 remains our consequence proposal, but its access entitlement needs to be established in Topic E. Continue to insist on an automatic consequence that cannot be blocked, and assess whether E-7’s safeguards leave access too discretionary.
 
 
 ## Private notes exchanged before this session
 
 You see all of them; each party saw only those sent to it. An offer made in a private note is not made at the table.
 
-us-government → china (round 1): B-4 already gives the affected Party a chance to respond and bars the Panel from enforcement or direct control. Can you accept C-4’s six-month, benefit-only suspension on that basis? I’m also open to E-5’s safety-only compute and cooperation framework if the cap remains modest and agreed by consensus; no compute for frontier-model training.
-us-government → middle-powers (round 1): I’m seeking a concrete path to agreement on C and E without giving an international body authority over companies or facilities. Which specific feature of C-4 or E-4 prevents your acceptance? Would E-5’s safety-only compute, capped by consensus, meet your access concern?
-china → us-government (round 1): B-4 is agreed, and I have proposed C-5 and E-5 as a reciprocal bridge: any suspension is limited to shared benefits, proportionate, and based on a reasoned panel finding; compute is capped and restricted to safety testing. What specific safeguard or wording would let you accept these proposals? I am ready to discuss published, jointly agreed programme criteria without requiring technology transfer or changing domestic enforcement.
-china → middle-powers (round 1): I support a consequence limited to shared benefits following a reasoned panel finding, with an opportunity to respond and a route to end suspension when a breach is remedied. E-5 provides equal published access, capped safety-only compute, and developing-country participation. Is the key gap a guaranteed allocation rather than caps set by consensus? I am open to discussing a published allocation formula that remains jointly governed and does not enable frontier-model training.
-middle-powers → us-government (round 1): The remaining gap is a concrete, durable benefit paired with a consequence that actually takes effect. Would you accept E-6’s fixed annual 10,000 accelerator-equivalent hours per Party, strictly for safety evaluation/testing, alongside your C-4 six-month suspension? This preserves domestic enforcement and gives your capped safety-compute offer a definite allocation. Please let us know what, if anything, prevents that package.
-middle-powers → china (round 1): Could you support E-6’s fixed annual 10,000 accelerator-equivalent hours per Party, restricted to safety evaluation/testing, alongside C-5’s panel-set suspension of up to 12 months? That would make access concrete now and the consequence non-blockable, while keeping it limited to shared benefits and excluding facility entry or external control. Please let us know what, if anything, prevents that package.
-us-government → china (round 2): B-4 already includes a response opportunity and bars enforcement powers. I can support a benefit-only suspension tied to a reasoned finding; six months under C-4 is the narrowest, clearest version. On E, I can work with E-5 if the cap is modest, compute is strictly for safety testing, and allocation criteria are agreed and published. Could you accept C-4 and E-5 on that basis?
-us-government → middle-powers (round 2): I’m prepared to accept E-6’s fixed 10,000 accelerator-equivalent hours per Party, strictly for safety evaluation and testing, alongside C-4’s six-month benefit suspension. The programme must not support frontier-model training, and domestic authorities remain responsible for use restrictions. Can you accept that package?
-china → us-government (round 2): I can accept C-4’s six-month, benefit-only suspension, provided the shared programme is E-5: jointly governed, reciprocal, safety-only compute, and meaningful developing-country participation. The response opportunity and limits on panel powers in B-4 are important safeguards. I would not treat acceptance of this package as acceptance of any broader enforcement or access obligations.
-china → middle-powers (round 2): I can support C-5’s proportionate, panel-set suspension of up to 12 months, limited to shared benefits, with an opportunity to respond and early restoration if the breach is remedied. On E, I understand the need for a concrete allocation. I am open to a published annual allocation guarantee, provided the programme remains jointly governed, compute is strictly for safety evaluation/testing, and developing-country participation is meaningful. What flexibility do you have on the fixed 10,000-hour figure and panel administration?
-middle-powers → us-government (round 2): The gap in E-4 is that “capped allocation” does not guarantee any stated annual access; our commitment requires a concrete, lasting benefit. I can accept C-4’s six-month, non-vetoable suspension if paired with E-6’s guaranteed 10,000 accelerator-equivalent hours per Party annually, restricted to safety evaluation and testing. Could you accept that package, or identify a smaller fixed annual allocation you could support?
-middle-powers → china (round 2): Yes: the key gap in E-5 is that caps and allocation criteria set later by consensus do not guarantee access now. I can accept a published, jointly governed allocation formula, provided the treaty itself guarantees a stated annual allocation for each Party. Could you accept E-6’s 10,000 hours per Party, safety-only, with C-5 revised to require a nonzero suspension (for example, six months), rather than merely permitting one up to 12 months?
+us-government → china (round 1): E-6 gives reciprocal training-run notice and consultation channels while preserving domestic licensing and export-control authority. Can China accept it? I am also assessing whether a narrowly time-limited suspension of the government consultation channel after a material breach could make the package workable.
+us-government → middle-powers (round 1): B-4 is the verification bridge I can support. I am assessing C-3 alongside E-6: its consequence is limited to the government consultation channel and is time-limited, but I want to ensure the package does not imply guaranteed compute access or an external power over companies. Would that address your concern?
+china → us-government (round 1): E-6 is a useful reciprocal basis, and I am prepared to consider it. To make the benefits dependable without prejudging licensing decisions, could you add a commitment to process applications promptly and provide written reasons for denials, under each Party’s domestic law? On C, I cannot accept automatic loss of benefits triggered by an independent finding; a proportionate response should preserve each Party’s control and require consultation.
+china → middle-powers (round 1): E-6 addresses the asymmetry of E-4 through reciprocal notice and consultation channels, while leaving licensing decisions under domestic law. Would you consider accepting it as a bridge if paired with a procedural commitment—prompt application review and written reasons for denials? I also cannot accept C-3’s automatic consequence based on an external finding; perhaps a defined consultation and reciprocal-response process could provide accountability without transferring enforcement authority.
+middle-powers → us-government (round 1): E-6’s reciprocal notice and consultation are a useful bridge, but consultation alone is not dependable access, and C-3’s consequence needs an entitlement it can actually suspend. Could you support a narrowly defined, reciprocal minimum of commercial-inference capacity, subject to domestic security safeguards and excluding training, with C-3 applying only to that defined entitlement? This preserves licensing decisions while making the benefit and consequence real.
+middle-powers → china (round 1): E-6 offers reciprocal notice and government consultation while preserving domestic licensing decisions. The remaining gap is dependable access: C-3 needs a defined entitlement to suspend, not consultation alone. Would China support a narrowly defined reciprocal minimum of commercial-inference capacity, subject to domestic security safeguards and excluding training? That could make a modest, enforceable benefits-and-consequences package possible.
+us-government → china (round 2): I can consider a reciprocal commitment to process rental applications promptly and give written reasons for denials, provided it is expressly subject to domestic law, security review, and export controls and creates no approval presumption. I cannot accept an automatic consequence based on an independent finding. Could you support a response limited to prompt consultation and mutually agreed measures, while accepting E-6 with that procedural assurance?
+us-government → middle-powers (round 2): I cannot commit to guaranteed compute access or an automatic penalty triggered by an independent finding. I am exploring whether a narrowly capped, reciprocal commercial-inference allocation—strictly excluding training and subject to domestic security and export controls—could be exchanged for a consequence limited to that defined benefit. Would that meet your concern, and what scope would you regard as genuinely dependable without overriding domestic licensing decisions?
+china → us-government (round 2): E-6 is a useful reciprocal basis, and I am prepared to accept it. For dependable benefits without prejudging licensing decisions, could we pair it with prompt processing and written reasons for denials, under each Party’s domestic law? I cannot accept automatic consequences triggered by an independent finding; accountability should preserve national control and require consultation.
+china → middle-powers (round 2): I am open to discussing a reciprocal minimum for commercial-inference access, provided it is genuinely equal, limited to inference, and subject to each Party’s domestic security safeguards. E-6 is a useful basis. I cannot accept C-3’s automatic consequence based on an external finding, but would consider a defined consultation and reciprocal-response process that preserves national control.
+middle-powers → us-government (round 2): We can accept E-6 as a reciprocity bridge, but consultation alone is not dependable access. Could you support a modest, defined reciprocal minimum of commercial-inference capacity, subject to domestic security safeguards and excluding training? That would create a real entitlement for C-3 to suspend without requiring approval of individual licenses. We are open to a narrowly scoped, time-limited consequence; it must take effect automatically on the independent finding under Topic B.
+middle-powers → china (round 2): We can consider prompt application review and written reasons if reciprocal and expressly without requiring approval or changing domestic licensing authority. To meet our minimum, however, the agreement also needs a defined, modest reciprocal inference-access entitlement. On consequences, could you accept automatic, time-limited suspension of a specific treaty benefit after the independent reviewers’ finding under Topic B, with an opportunity to respond and reconsideration on new evidence? Consultation alone leaves the party found in breach able to block any consequence.
 
 ## Your answer
 

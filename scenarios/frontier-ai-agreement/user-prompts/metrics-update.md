@@ -1,34 +1,49 @@
+{%- set latest = turn -%}
 {#- register: start. Keep this block the same in actor.md and metrics-update.md. -#}
+{#- `latest` is set before the block: the last session whose changes it shows. `earlier` is what was
+    agreed one session before that. Clauses count if they came in session 10 or before, replies in 11 or before. -#}
 {%- set names = {'us-government': 'the United States', 'china': 'China', 'middle-powers': 'the middle powers'} -%}
 {%- set topics = store.records('topics') -%}
 {%- set letters = topics | map(attribute='letter') | list -%}
+{%- set seen = [] -%}
 {%- set register = [] -%}
 {%- set treaty = [] -%}
-{%- for t in topics -%}
+{%- for t in topics if t.letter not in seen -%}
+  {%- set _ = seen.append(t.letter) -%}
   {%- set here = [] -%}
-  {%- set found = namespace(agreed=none) -%}
-  {%- for c in store.records('drafts') + store.actor(none).records('clauses') if (c.topic | upper).split() | first == t.letter -%}
+  {%- set found = namespace(agreed=none, earlier=none) -%}
+  {%- for c in store.records('drafts') + store.actor(none).records('clauses') if (c.topic | upper).split() | first == t.letter and c.session <= 10 -%}
     {%- set label = t.letter ~ '-' ~ (here | length + 1) -%}
     {%- set positions = [] -%}
     {%- for party in names -%}
-      {%- set held = namespace(position='accept' if party == c.actor else '', reason='', since=c.session) -%}
-      {%- for r in store.actor(none).records('replies') if r.actor == party and r.clause | upper == label and r.session > c.session -%}
+      {%- set held = namespace(position='accept' if party == c.actor else '', reason='', since=c.session, earlier='accept' if party == c.actor and c.session < latest else '') -%}
+      {%- for r in store.actor(none).records('replies') if r.actor == party and r.clause | upper == label and r.session > c.session and r.session <= 11 -%}
         {%- if r.position != held.position -%}{%- set held.since = r.session -%}{%- endif -%}
         {%- set held.position = r.position -%}
         {%- set held.reason = r.reason or '' -%}
+        {%- if r.session < latest -%}{%- set held.earlier = r.position -%}{%- endif -%}
       {%- endfor -%}
-      {%- set _ = positions.append({'party': names[party], 'id': party, 'position': held.position, 'reason': held.reason, 'since': held.since}) -%}
+      {%- set _ = positions.append({'party': names[party], 'id': party, 'position': held.position, 'reason': held.reason, 'since': held.since, 'earlier': held.earlier}) -%}
     {%- endfor -%}
-    {%- set clause = {'label': label, 'topic': t.letter, 'proposer': names[c.actor] if c.actor in names else '', 'source': c.source or '', 'session': c.session, 'text': c.text, 'positions': positions} -%}
+    {%- set clause = {'label': label, 'number': here | length + 1, 'topic': t.letter, 'proposer': names[c.actor] if c.actor in names else '', 'source': c.source or '', 'session': c.session, 'text': c.text, 'positions': positions} -%}
     {%- set _ = here.append(clause) -%}
     {%- if positions | selectattr('position', 'equalto', 'accept') | list | length == names | length -%}
       {%- set found.agreed = clause -%}
     {%- endif -%}
+    {%- if positions | selectattr('earlier', 'equalto', 'accept') | list | length == names | length -%}
+      {%- set found.earlier = clause -%}
+    {%- endif -%}
   {%- endfor -%}
-  {%- set _ = register.append({'letter': t.letter, 'name': t.name, 'clauses': here, 'agreed': found.agreed}) -%}
+  {%- set _ = register.append({'letter': t.letter, 'name': t.name, 'clauses': here, 'agreed': found.agreed, 'earlier': found.earlier}) -%}
   {%- if found.agreed -%}{%- set _ = treaty.append(found.agreed) -%}{%- endif -%}
 {%- endfor -%}
 {%- set settled = treaty | map(attribute='topic') | list -%}
+{#- What left the treaty in the latest session: replaced by another clause, or no longer accepted by all. -#}
+{%- set replaced = [] -%}
+{%- set dropped = [] -%}
+{%- for t in register if t.earlier and (not t.agreed or t.agreed.label != t.earlier.label) -%}
+  {%- if t.agreed -%}{%- set _ = replaced.append({'old': t.earlier, 'new': t.agreed.label}) -%}{%- else -%}{%- set _ = dropped.append(t.earlier) -%}{%- endif -%}
+{%- endfor -%}
 {%- set reading = 'A' in settled and 'B' in settled and 'C' in settled and 'D' in settled and 'E' in settled -%}
 {%- macro show_register() -%}
 {% for t in register %}
@@ -46,13 +61,17 @@
 - {{ p.party }}: {% if p.position == 'accept' %}accepts{% elif p.position == 'reject' %}rejects{% else %}no position yet{% endif %}{% if p.reason %} – {{ p.reason }}{% endif %}
 
 {% endfor %}
+{% if t.agreed and c.label != t.agreed.label %}
+- {% if c.number > t.agreed.number %}If all three accept {{ c.label }}, it replaces {{ t.agreed.label }} in the treaty, and what {{ t.agreed.label }} gives or requires no longer applies.{% else %}{{ t.agreed.label }} is newer and counts for as long as all three accept it.{% endif %}
+
+{% endif %}
 
 {% endfor %}
 {% endfor %}
 {%- endmacro -%}
 {#- register: end -#}
 {% set waiting = [] %}
-{% for c in store.actor(none).records('clauses') if (c.topic | upper).split() | first not in letters %}{% set _ = waiting.append(c) %}{% endfor %}
+{% for c in store.actor(none).records('clauses') if (c.topic | upper).split() | first not in letters and c.session <= 10 %}{% set _ = waiting.append(c) %}{% endfor %}
 {% if background_context %}
 ## Fixed facts
 
@@ -60,25 +79,10 @@ These hold throughout the talks and outrank the narrative.
 
 {{background_context}}
 
-{% endif %}This is session {{turn}} of at most 10{% if turn > 10 %}, an extra session for the final reading{% endif %}. Sessions have no fixed length: do not name dates, months or the number of weeks.
+{% endif %}This is session {{turn}} of at most 12.{% if turn == 11 %} The parties can only answer clauses or sign. New clauses do not count.{% elif turn == 12 %} The text is locked, and the parties can only sign or decline. New clauses and answers do not count.{% endif %} Sessions have no fixed length: do not name dates, months or the number of weeks.
 
 {#- A session is a final reading when A to E were agreed as it began, so this counts only what came before it. -#}
-{% set before = [] %}
-{% for t in register if t.letter in ['A', 'B', 'C', 'D', 'E'] %}
-{% set open = namespace(found=false) %}
-{% for c in store.records('drafts') + store.actor(none).records('clauses') if (c.topic | upper).split() | first == t.letter and c.session < turn %}
-{% set label = namespace(n=0) %}
-{% for x in store.records('drafts') + store.actor(none).records('clauses') if (x.topic | upper).split() | first == t.letter %}{% if not label.done %}{% set label.n = label.n + 1 %}{% endif %}{% if x.id == c.id and x.actor == c.actor %}{% set label.done = true %}{% endif %}{% endfor %}
-{% set yes = namespace(n=0) %}
-{% for party in names %}
-{% set held = namespace(p='accept' if party == c.actor else '') %}
-{% for r in store.actor(none).records('replies') if r.actor == party and r.clause | upper == t.letter ~ '-' ~ label.n and r.session > c.session and r.session < turn %}{% set held.p = r.position %}{% endfor %}
-{% if held.p == 'accept' %}{% set yes.n = yes.n + 1 %}{% endif %}
-{% endfor %}
-{% if yes.n == names | length %}{% set open.found = true %}{% endif %}
-{% endfor %}
-{% if open.found %}{% set _ = before.append(t.letter) %}{% endif %}
-{% endfor %}
+{% set before = register | selectattr('earlier') | map(attribute='letter') | select('in', ['A', 'B', 'C', 'D', 'E']) | list %}
 {% if before | length == 5 %}
 **This session is a final reading.** A government whose decision says that it signs has signed, also when it answers other clauses in the same session and when the others do not sign. Record each signature on its own.
 {% else %}
@@ -108,6 +112,10 @@ Clauses marked as drafts were in the register when the talks began. No party has
 
 **Counted from the register:** agreed clauses are {{ treaty | map(attribute='label') | join(', ') or 'none' }}. {% set lacking = [] %}{% for l in ['A', 'B', 'C', 'D', 'E', 'F', 'G'] if l not in settled %}{% set _ = lacking.append(l) %}{% endfor %}{% if lacking %}Topics without an agreed clause, whose strength is 0: {{ lacking | join(', ') }}. {% endif %}This is exact and outranks your notepad, the earlier report and what the parties say.
 
+{% if replaced or dropped %}
+**Left the treaty in this session:** {% for x in replaced %}{{ x.old.label }}, replaced by {{ x.new }}. {% endfor %}{% for x in dropped %}{{ x.label }}, with nothing in its place. {% endfor %}What these clauses gave or required no longer applies, unless an agreed clause says the same. Check every agreed clause that relied on them, also those that do so without naming them, and list what is now missing.
+
+{% endif %}
 {% if waiting %}
 ## Clauses on new topics, waiting for a letter
 

@@ -10,6 +10,7 @@
 2. `talks_open`
    - The decision of the United States or China says that it leaves the talks for good: 0.
    - Anything less than that, including threats to leave: 1.
+   - Only the United States and China count here. If the middle powers leave and these two stay: 1.
 
 3. `strength_a`, `strength_b`, `strength_c`, `strength_d`, `strength_e`, `strength_f`, `strength_g`
    - The register shows no agreed clause on the topic: 0, however close the parties are. Agreement is counted in the register and is not for you to judge.

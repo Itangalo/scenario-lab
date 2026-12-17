@@ -2,7 +2,7 @@
 
 China: everything it knows about itself and the talks when they begin. Read it against `background/actors/china.md`.
 
-Source: `runs/run-20261217-065744/turn-01/llm-io/08-actor-china.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
+Source: `runs/run-20261217-084655/turn-01/llm-io/08-actor-china.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
 
 # ═══ REVIEWER CHECKLIST ═══
 
@@ -73,9 +73,11 @@ You can:
 * **accept a clause**, or **reject it** and give your reason. You can change your position on any clause in any session, your own clauses included. You can accept several clauses on the same topic if you can live with any of them.
 * **open a new topic.** Definitions, annexes and bodies each need a topic of their own, and so does anything else that fits nowhere on the list. Propose the clause under the topic `new` and name the topic. It gets its letter after the session.
 
-A clause is agreed when all three parties accept it. If several clauses on a topic are agreed, the newest counts. The treaty consists of the agreed clauses, word for word, and nothing else. What was said in a note, in a reason or at the table is not part of it. A benefit, a body, an annex or a definition exists only if an agreed clause creates it.
+A clause is agreed when all three parties accept it. If several clauses on a topic are agreed, the newest counts and the older one is no longer part of the treaty, also when they are about different things. If you want both, give the new one a topic of its own. The treaty consists of the agreed clauses, word for word, and nothing else. What was said in a note, in a reason or at the table is not part of it. A benefit, a body, an annex or a definition exists only if an agreed clause creates it.
 
-When topics A to E are all agreed, the next session is a **final reading** of the whole treaty. Each party then either signs the treaty or says what has to change. If all three sign, the talks are over. If not, they go on as before. Topics without an agreed clause are left out of the treaty.
+When a clause relies on something in another topic, name the topic and the thing it relies on. One example is "the testing services under Topic E". Do not refer to another clause by its id, since that clause can be replaced.
+
+When topics A to E are all agreed, the next session is a **final reading** of the whole treaty. Each party then either signs the treaty or says what has to change. If all three sign, the talks are over. If not, they go on as before. The last sessions are a closing phase, described in the fixed facts, in which no new clauses can be proposed. Topics without an agreed clause are left out of the treaty.
 
 ## How to negotiate
 
@@ -132,13 +134,13 @@ Respond with a Markdown text containing these four sections, with exactly these 
 
 <!-- FROM user-prompts/actor.md (this scenario's override) -->
 
-This is session 1 of at most 10.
+This is session 1 of at most 12. Clauses can be proposed up to and including session 10.
 
 ## The situation when the talks begin
 
 <!-- FROM {{world_state}} = background/context.md, seeded as the opening world state -->
 
-It is early 2027. The United States, China and a group of middle powers have agreed to hold closed talks on an agreement about frontier AI. There is no draft text, only a list of topics that an agreement might cover. Nobody has promised to sign anything.
+It is early 2027. The United States, China and a group of middle powers have agreed to hold closed talks on an agreement about frontier AI. Nobody has promised to sign anything.
 
 The most capable AI systems are built by a few American companies. Chinese companies follow, by most estimates six to twelve months behind. Leading companies now use their own AI systems to help build the next ones. Nobody has shown that AI can do this research entirely without people, but the UK's AI Security Institute has warned that the trend could outpace human oversight, and that there is currently no way to verify from the outside that a company does what it says.
 
@@ -155,6 +157,8 @@ Opinion is moving. More than a thousand employees of frontier AI companies have 
 <!-- FROM user-prompts/actor.md (this scenario's override) -->
 
 ## The register of clauses
+
+There is no draft text, only a list of topics that an agreement might cover.
 
 ### A. What is limited, and where the limit goes
 
@@ -208,16 +212,16 @@ This list is counted from the register. It is exact, and it outranks everything 
 
 Only you saw each of these. You may quote them to others if you choose to.
 
-Message from us-government (round 1): We are prepared to explore reciprocal, government-enforced limits on the largest frontier training runs, with advance notice and serious-incident reporting, provided the obligations apply to both sides at the same time and no international body controls companies. A workable exchange would also need credible safeguards against renting foreign compute to train advanced models. We are not offering relief on chipmaking equipment or know-how. Is a narrow package along these lines worth pursuing?
-Message from middle-powers (round 1): We recognize your concerns about sovereignty and a regime designed by the United States. Would Beijing consider a narrow, reciprocal limit on frontier systems conducting AI research and development without meaningful human control, with independent checking under fixed confidentiality safeguards and pre-agreed consequences? What form of checking could you accept without case-by-case refusal?
-Message from us-government (round 2): A reciprocal safety package is worth pursuing, but I cannot offer a standstill on chip controls as the price of keeping talks open. Could we separate that dispute from safety commitments and explore advance notice of major training runs, serious-incident alerts, and verification conducted by each government under its own law? A reciprocal review of implementation could provide a basis to discuss specific licensing questions later; it would not presume relief on chipmaking equipment or know-how.
-Message from middle-powers (round 2): We agree the rules should be jointly authored and balanced. A narrow, immediate limit on frontier systems conducting AI R&D without meaningful human control is worth exploring, but the treaty must state its criterion, provide independent checks that cannot be refused case by case, and specify consequences a violator cannot block. Could you consider a standing multinational technical panel, including middle-power experts, using secure remote review of logs and evaluation records under strict confidentiality—without routine foreign facility entry? UN-linked participation and a voice for other states could help address legitimacy.
+Message from us-government (round 1): We are prepared to explore a reciprocal, government-enforced arrangement that applies the same narrowly defined safeguards to both countries’ frontier developers, with prompt notice of serious incidents and major training runs. In return, we would discuss predictable access for Chinese firms to rented compute for commercial inference—not frontier-model training—and a channel for addressing specific chip-license questions. This would not cover chipmaking equipment or create an international body with authority over companies. Would that framework be worth exploring?
+Message from middle-powers (round 1): We want a treaty with equal obligations, not a vehicle for unilateral export controls or a judgment on one country’s development. A possible starting point is a modest, written limit on frontier systems’ autonomous AI-research activity, with confidential checks by a jointly appointed technical body that neither side can refuse case by case. Could you consider proportionate, automatic loss of treaty benefits after an independently verified breach, rather than unilateral sanctions? What limit and verification design could you accept?
+Message from us-government (round 2): Your framework is worth exploring: reciprocal safeguards, technical monitoring, checks conducted by each government, and an operational incident channel, with no foreign inspectors or international authority over companies. A blanket commitment not to impose new chip restrictions is not available at this stage, especially for chipmaking equipment. We could discuss narrowly defined predictability for specific licenses in return for verifiable, equal safeguards and useful advance notice of major training runs. Would you consider that distinction?
+Message from middle-powers (round 2): A possible compromise avoids foreign inspectors entering facilities: a jointly appointed, balanced technical panel reviews standardized confidential logs and may trigger checks conducted by nationally designated auditors, with the panel able to verify results. The obligation would be reciprocal, and no party could refuse a check case by case. This is distinct from export controls; we would not bargain away members’ independent export decisions. We do need independent verification and consequences written into the agreement for it to be credible.
 
 ## Your own notes before this session
 
-You wrote to us-government (round 1): China is prepared to discuss practical safeguards against loss of human control, provided rules are jointly authored, reciprocal, and do not freeze existing capability gaps. We could explore incident reporting and domestic-authority verification without foreign facility inspections. Would the United States discuss a reciprocal commitment not to impose additional AI-chip restrictions while these talks proceed, alongside a pathway to review existing controls?
-You wrote to middle-powers (round 1): China welcomes a genuinely balanced compact that gives developing countries a voice and connects safety cooperation to the UN. We are open to incident reporting, transparent national oversight, and technical checks that do not involve foreign inspectors entering facilities. We hope you will support rules jointly authored by all parties, rather than extending one bloc’s restrictions through the agreement. Which safeguards and benefits matter most to your group?
-You wrote to us-government (round 2): A narrow package is worth exploring if limits are genuinely reciprocal, jointly authored, and do not entrench the current capability gap. China could discuss prospective, capability-based thresholds for the largest training runs, enforced by each party’s own authorities, with advance notice and serious-incident reporting. Verification must not entail foreign access to facilities. A commitment against new AI-related restrictions during the talks, and a review mechanism for existing controls, would help demonstrate reciprocity; safeguards against offshore compute should apply equally to both sides.
-You wrote to middle-powers (round 2): China could accept checking without case-by-case refusal through a standing, jointly agreed protocol: domestic authorities certify compliance on a fixed schedule; confidential technical records and aggregate compute-use data are reviewed under common safeguards; and anomalies trigger prompt consultation and a domestic-authority inquiry with a reported outcome. No foreign facility entry or outside control of developers. We are open to discussing a technical support role for a jointly governed mechanism, provided it applies equally and does not become unilateral inspection.
+You wrote to us-government (round 1): China is prepared to discuss reciprocal, practical safeguards against loss of human control, provided both sides author the rules as equals and compliance does not require foreign inspectors inside national facilities. Would Washington consider technical monitoring and nationally conducted checks, paired with an operational incident channel and a commitment not to impose new AI-chip restrictions during the agreement?
+You wrote to middle-powers (round 1): China is ready to explore a compact that gives all parties an equal role, supports UN-centered cooperation and shares safety benefits with developing countries. We would welcome your view on whether verification through technical monitoring and checks by national authorities can provide confidence without foreign inspectors entering facilities—and whether the agreement can avoid becoming a vehicle for bloc-based chip restrictions.
+You wrote to us-government (round 2): Your framework is worth exploring if compute access and the chip-license channel are concrete, reciprocal treaty benefits, and the arrangement also binds both sides not to impose new AI-chip restrictions during its term. China can discuss narrowly defined safeguards for human control, major training-run notice and serious incidents; it cannot accept a permanent capability gap or foreign access to Chinese facilities. Could you consider nationally conducted checks plus technical monitoring under rules jointly authored by all parties?
+You wrote to middle-powers (round 2): We can explore a modest limit focused on specific risks to human control, provided it does not freeze relative capabilities and applies equally. Verification must not entail foreign inspectors entering Chinese facilities: consider technical monitoring and checks by national authorities, with a jointly governed technical body assessing evidence and giving each party a chance to respond. Proportionate consequences may be discussable, but automatic loss of benefits should require a defined threshold, independent review and due process. Would you support linking safeguards to practical benefits and UN-centered cooperation?
 
 Now act in the session. Respond with the four sections described in your instructions: Assessment, Store changes, Decision and Private memo. This is not a final reading, so nobody can sign yet.

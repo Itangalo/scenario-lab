@@ -55,6 +55,6 @@ The clauses are deliberately not given to the actors.
 
 ## Draft texts used in variants (TANDEM 2026-12-16)
 
-- **Draft treaty** (`variants/draft-treaty.yaml`): Appendix A of arXiv 2511.10783v2, CC BY 4.0, dated November 2025. Articles I–XV were read in full text and condensed to ten items. Thresholds checked: 10^24 FLOP training, 10^23 post-training, 10^22 monitored. [source: https://arxiv.org/html/2511.10783v2]
+- **Draft treaty** (`variants/draft-superintelligence-treaty.yaml`): Appendix A of arXiv 2511.10783v2, CC BY 4.0, dated November 2025. On 2026-12-17, Articles I–XV were read again in full text and condensed to twelve clauses, about 2,450 words against 6,900 in the articles. Thresholds checked: 10^24 FLOP training, 10^23 post-training, 10^22 monitored. An older version, with ten items for the old table of issues, is in `archive/before-clauses/variants/`. [source: https://arxiv.org/html/2511.10783v2]
 - **AISI drafts** (`variants/draft-aisi.yaml`): three Technical Best Practices, version 1.0, 2026-12-10. The one on AI R&D automation was read in full. For monitoring and risk documentation, the overview of claims and principles and selected practices were read. [source: https://www.aisi.gov.uk/blog/towards-safer-frontier-ai-development-our-first-technical-best-practices]
 - The condensed wording is Tandem's and has not been checked by anyone against the originals.

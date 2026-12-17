@@ -2,7 +2,7 @@
 
 The summary of earlier sessions that every party reads. It is built from the public report only.
 
-Source: `runs/run-20261217-065744/turn-02/llm-io/12-summary.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
+Source: `runs/run-20261217-084655/turn-02/llm-io/12-summary.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
 
 # ═══ REVIEWER CHECKLIST ═══
 
@@ -49,15 +49,11 @@ SUMMARY OF EARLIER SESSIONS:
 
 <!-- FROM {{historical_summary}} = the run's rolling summary, written by the Game Master -->
 
-The United States tabled A-1 through E-1, China A-2 through G-1, and the middle powers A-3 through E-3. Each party advanced its own package; no cross-party positions are recorded, so no movement or trade-offs between proposals can yet be identified.
-
-The US prioritized reciprocal government enforcement and confidentiality, while resisting any reading that would alter chip controls. China called for jointly authored reciprocal rules, verification by national authorities, and cooperation linked to the UN. The middle powers sought a written limit, independent review not subject to case-by-case refusal, and consequences connected to shared benefits.
-
-The talks remain stuck at the level of competing approaches: the record does not show whether any party accepts another’s proposals or how the differing verification and review models might be reconciled. All parties chose to continue negotiations. No one signed.
+The United States put forward A-1, B-1, C-1, D-1 and E-1 and recorded acceptance of each. China put forward and accepted A-2, B-2, D-2 and E-2. The middle powers put forward and accepted A-3, B-3, C-2, D-3 and E-3. No other party positions are recorded, so the register shows no movement between parties, reciprocal trade-offs, or reasons for rejecting any of these options. The parties decided to continue; differences across the proposals remain unresolved.
 
 <!-- FROM user-prompts/summarize.md (this scenario's override) -->
 
 REPORT FROM THE LATEST SESSION:
-The United States proposed B-4, adding an independent technical secretariat and a reasoned panel assessment while keeping enforcement domestic and excluding direct company or facility inspection. China proposed B-5, combining national-authority inquiries with a reasoned panel finding based on submitted records, also without facility entry or external enforcement. The United States accepted B-4; China accepted B-5. No positions from the other parties on those proposals are recorded. The parties’ existing positions on A-1, B-1 and D-3 remain aligned. The United States and China continued the talks; nobody signed.
+The United States proposed B-4 and E-4 and recorded acceptance of both. China proposed E-5 and recorded acceptance; the United States and middle powers have not yet stated positions on E-5, and China and the middle powers have not yet stated positions on B-4 or E-4. The middle powers proposed B-5 and recorded acceptance; the United States and China have not yet stated positions. No new acceptances or rejections were recorded on the earlier proposals this session. The United States and China both said they would continue.
 
 This is a negotiation, and every clause is kept word for word in a register together with who accepts it. Do not repeat the wording, and do not say which clauses are agreed, since the parties get an exact list of that. Write the summary so that a negotiator can see how the talks have developed: where a party has moved and what it got in return, which solutions have been turned down and why, and where the talks are stuck. Refer to clauses by their ids. At most 250 words.

@@ -1,4 +1,4 @@
-This is session {{turn}} of at most 10. Sessions have no fixed length. Probabilities are per session.
+This is session {{turn}} of at most 12. Sessions have no fixed length. Probabilities are per session.
 
 {% if turn == 1 %}
 This is the first session, so there is no previous history. Current metrics look like this:

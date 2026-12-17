@@ -30,9 +30,11 @@ You can:
 * **accept a clause**, or **reject it** and give your reason. You can change your position on any clause in any session, your own clauses included. You can accept several clauses on the same topic if you can live with any of them.
 * **open a new topic.** Definitions, annexes and bodies each need a topic of their own, and so does anything else that fits nowhere on the list. Propose the clause under the topic `new` and name the topic. It gets its letter after the session.
 
-A clause is agreed when all three parties accept it. If several clauses on a topic are agreed, the newest counts. The treaty consists of the agreed clauses, word for word, and nothing else. What was said in a note, in a reason or at the table is not part of it. A benefit, a body, an annex or a definition exists only if an agreed clause creates it.
+A clause is agreed when all three parties accept it. If several clauses on a topic are agreed, the newest counts and the older one is no longer part of the treaty, also when they are about different things. If you want both, give the new one a topic of its own. The treaty consists of the agreed clauses, word for word, and nothing else. What was said in a note, in a reason or at the table is not part of it. A benefit, a body, an annex or a definition exists only if an agreed clause creates it.
 
-When topics A to E are all agreed, the next session is a **final reading** of the whole treaty. Each party then either signs the treaty or says what has to change. If all three sign, the talks are over. If not, they go on as before. Topics without an agreed clause are left out of the treaty.
+When a clause relies on something in another topic, name the topic and the thing it relies on. One example is "the testing services under Topic E". Do not refer to another clause by its id, since that clause can be replaced.
+
+When topics A to E are all agreed, the next session is a **final reading** of the whole treaty. Each party then either signs the treaty or says what has to change. If all three sign, the talks are over. If not, they go on as before. The last sessions are a closing phase, described in the fixed facts, in which no new clauses can be proposed. Topics without an agreed clause are left out of the treaty.
 
 ## How to negotiate
 

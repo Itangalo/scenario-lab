@@ -4,9 +4,10 @@ start_date: "2027-01"
 # Required by the framework but never shown to the models: the prompt overrides
 # speak of sessions without a fixed length. Appears only in console output.
 time_scale: "1 month per turn"
-# Ten ordinary sessions. The eleventh is held only when topics A to E are
-# agreed when the tenth ends, so that the treaty can be read before anyone signs it.
-max_turns: 11
+# Ten sessions in which clauses can be proposed, and a closing phase. Session 11 is
+# for answers only. Session 12, held if topics A to E are then agreed, is for
+# signing a locked text. The register leaves out clauses and answers that come too late.
+max_turns: 12
 
 actors:
   - us-government
@@ -35,12 +36,12 @@ termination:
     when: "talks_open <= 0"
     description: "The United States or China has left the talks for good"
   - id: no_agreement_in_time
-    when: "turn >= 10 and min(strength_a, strength_b, strength_c, strength_d, strength_e) <= 0"
-    description: "Ten sessions have passed without agreement on topics A to E"
+    when: "turn >= 11 and min(strength_a, strength_b, strength_c, strength_d, strength_e) <= 0"
+    description: "Eleven sessions have passed without agreement on topics A to E"
 
 # The rules are the scenario's definitions of signing and rating; they stay put.
 rule_evolution:
-  freeze_until_turn: 11
+  freeze_until_turn: 12
 
 # The prompts turn these tables into the register of clauses: they number the
 # clauses within each topic (A-1, A-2 and so on), find each party's latest reply

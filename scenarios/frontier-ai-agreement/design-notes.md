@@ -337,7 +337,7 @@ The final readings still work as a test. In four of the five runs, at least one 
 - The originals were read in text: the practices on automated research and on risk documentation in full, the one on monitoring in the parts used. The content is condensed by Tandem and not checked by anyone else.
 - The form is changed from voluntary practice for companies ("developers should") to duty for states ("each Party shall require developers to"). This is the largest intervention. The variant's description says so to the parties.
 - Drafts live in a store table of their own, `drafts`, empty in the base. They come first under their letter, are marked as a draft from AISI that no party has proposed, and are accepted by nobody at the start. The sentence "There is no draft text" moved from `background/context.md` to the actor prompt, where it is shown only without drafts. Nothing else changed in the base scenario's prompts.
-- The same method can be used for `variants/draft-treaty.yaml`, which is not converted yet.
+- The same method is used for the draft treaty, see the next section.
 
 Test: `runs/draft-aisi-test/run-20261217-072906`, GPT-6 Luna, $0.16. **No agreement after ten sessions.**
 
@@ -345,6 +345,112 @@ Test: `runs/draft-aisi-test/run-20261217-072906`, GPT-6 Luna, $0.16. **No agreem
 - Parts of the drafts came back in narrower form: a monthly report to the home government with a summary for the other parties (K-1), and stricter definitions (L-1).
 - It failed on the penalty. China accepted one only for missed reports, not for breaking the limit itself. The middle powers had accepted that (C-9), but rejected it in the last session.
 - One run says nothing about whether the drafts make agreement harder. The base scenario was signed in all seven runs since the last change that affected the parties.
+
+## Variant: draft superintelligence treaty on the table (TANDEM 2026-12-17)
+
+`variants/draft-superintelligence-treaty.yaml` replaces `draft-treaty.yaml`, which is in `archive/before-clauses/variants/`. It opens with twelve draft clauses condensed from Appendix A of arXiv 2511.10783v2: A to C and E to M. D (incident reporting) is empty, since the treaty does not cover it.
+
+- Articles I–XV were read in full and condensed by Tandem from about 6,900 to 2,450 words. Nobody else has checked the wording. The comment above each clause names its articles.
+- Unlike the AISI drafts, the original is already a treaty between states, so its duties keep their form.
+- The treaty has no article on benefits. Topic E gathers what it lets the parties have, such as chip sales between parties being presumed approved. This is the most interpretive choice.
+- The parties are told that researchers outside government wrote it. The authors (Machine Intelligence Research Institute) are not named.
+
+Test: `runs/draft-superintelligence-treaty-test/run-20261217-080144`, GPT-6 Luna, $0.06. **Signed in session 4, at the first final reading.** The treaty is A-3, B-6, C-4, D-3 and E-3.
+
+- **All three parties rejected all twelve drafts in session 1**, and never took one up again. Their reasons follow from their stances: the US refuses a body over its companies, China refuses inspectors, and the middle powers refuse a council of two.
+- **What was signed is the usual deal**: human approval of AI systems improving themselves (here above 10^23 FLOP), a panel that cannot be refused, and suspended access to rented computing for running AI services. Nothing limits ordinary training, chips, chip production or research.
+- **The number may come from the draft.** 10^23 FLOP is its limit for post-training. The middle powers brought it up in their second private note, without giving a reason. Earlier Luna runs mostly used 10^25 to 10^27. One run cannot show that the draft caused it.
+- **It was signed with eight gaps on the list**, among them no definition of FLOP and no consequence for refusing a check. All three parties named these two in their assessments and signed anyway.
+- **It was quick.** The five runs in `batch-5-luna` took 7 to 11 sessions. A far-reaching draft may make a narrow deal look easy, but that is a guess from one run.
+
+## Ten runs each of the base scenario and the AISI variant (TANDEM 2026-12-17)
+
+Two batches, $1.13 and $1.25, GPT-6 Luna, same prompts. They are in the Trash: the folders `runs/base-10/` and `runs/draft-aisi-10/` now hold the later runs described below. All earlier runs of the base scenario and the first AISI smoke test were moved to the Trash before this (Johan), since they were made before the last prompt changes. Folders named in the sections above no longer exist, except the single AISI run and the draft treaty run.
+
+| | Base | AISI drafts |
+|---|---|---|
+| Signed | 8 of 10 | 8 of 10 |
+| Session when signed, median (range) | 8.5 (5–11) | 7.5 (5–11) |
+| Signed at the first final reading | 2 | 3 |
+| Gaps listed at signing, range | 0–10 | 3–17 |
+| Mean rating of A to E in signed treaties | 61 | 50 |
+
+- **The AISI drafts do not make agreement harder.** The single failed run from this morning was chance.
+- **The drafts change what the treaties contain.** 7 of 8 signed AISI treaties have a duty for companies to report to their home government on how far AI research is automated, and 4 of 8 have a clause on monitoring or record-keeping inside companies. No base treaty has either as a clause of its own.
+- **The limit seemed to be shaped by them too, but the next twenty runs did not confirm it.** In the base, 3 of 8 signed treaties let AI systems work alone for 24 or 72 hours and 2 of 8 allow a 10 percent quota without approval. With the drafts, 7 of 8 require approval before each experiment or allocation. In 5 of them the wording is close to the draft on openness (H-1), which speaks of AI systems allocating computing power "without case-by-case human approval".
+- **Which drafts survive.** H-1 (openness) and I-1 (monitoring) were each accepted word for word in 3 of 10 runs, counting one unsigned run. A-1, B-1 and J-1 were never accepted. A-1 and B-1 are the ones on approving risky activities and on outside auditing.
+- **The same as before:** no treaty caps computing power or requires a pause, and none lets foreign inspectors in. The penalty is losing a benefit that the treaty creates, often for 30 to 90 days.
+- **The US gives something on chips in 2 of 8 signed base treaties**: no new restrictions on finished AI chips for 18 months (`-081209-03`), and licenses for 10,000 H100-hours a month for Chinese companies (`-081818`), which equals about 14 chips running all the time. No AISI treaty has anything like it.
+
+**The four failures were about time, not about substance.**
+
+- `base -081505`: China noticed in session 10 that the agreed limit named only the US and China, and withdrew. Its corrected clause came too late.
+- `base -081818-01` and `AISI -081214`: the repairs that the middle powers needed were agreed in the last session, after the text they were reading.
+- `AISI -081834`: the middle powers wanted the panel to be able to establish that an incident had been kept quiet. The US and China supported it in private notes, but nobody proposed the clause.
+
+The middle powers were the ones who most often held back at final readings: 28 of 35 unsigned readings in the base and 17 of 23 with the drafts.
+
+**Faults found, not fixed:**
+
+- **A new clause can empty another.** In `base -081209-04`, the penalty was losing the services in E-3. E-5, about something else, was agreed in session 9 and replaced E-3, since only the newest agreed clause on a topic counts. The US and China wrote in their private assessments that the penalty took nothing away, and signed. The middle powers, who demand a real penalty, believed that E-3 was still in the treaty. The Game Master listed the hole only after the signing, when the parties could no longer see it.
+- **The text can change in the session in which it is signed.** It happened in 2 of 16 signed runs (`base -081209-03`, `AISI -081214-01`). The parties signed the text they had read, but `read_register.py --treaty` shows the text after the session. Use `--turn` with the session before the last to see what they signed.
+- The Game Master gave two topics the same letter in 4 of 20 runs, so a clause can be shown twice. No effect on the results was found.
+- In `AISI -081834` it recorded the talks as collapsed when the middle powers left, although only the US and China count for that. It was the last session, so nothing was lost.
+
+## Visible replacements and a closing phase (TANDEM 2026-12-17)
+
+Two changes after the twenty runs above (Johan approved both).
+
+- **Replacements.** The register says what a clause would replace if it were agreed. When a clause has replaced an agreed one, or an agreed one has lost its support, all parties are told in the next session, with the old text. The Game Master is told in the same session. All of it is worked out from the register, in the shared block.
+- **References.** A clause that relies on another topic names the topic and the thing it relies on, not a clause id. Ids break every time a clause is replaced, which happened 55 times in the twenty runs.
+- **Closing phase.** Clauses can be proposed up to session 10. Session 11 is for answers, or for signing if it is a final reading. Session 12 is held if A to E are then agreed, and the parties can only sign or decline. The register leaves out clauses and answers that come too late, so this does not rest on the prompts alone.
+- Also fixed: a topic letter that the Game Master gives twice is shown once, and the rule for `talks_open` says that the middle powers leaving does not end the talks.
+
+Checks: on the 169 sessions of the twenty runs, the new block gave the same agreed clauses and final readings as before and found all 55 replacements. Three of the four failed runs were replayed from session 10 or 11 and all were signed. One full run was signed in session 12. The sign-off documents are made from it (`run-20261217-084655`).
+
+### Ten runs each with the new rules
+
+`runs/base-10/` ($1.33) and `runs/draft-aisi-10/` ($1.33), GPT-6 Luna.
+
+| | Base | AISI drafts | Before the change |
+|---|---|---|---|
+| Signed | 8 of 10 | 9 of 10 | 8 and 8 |
+| Session when signed, median (range) | 11 (5–12) | 8 (5–12) | 8.5 and 7.5 |
+| Signed in session 12 | 4 | 3 | – |
+| Gaps listed at signing, range | 0–8 | 0–14 | 0–10 and 3–17 |
+| Mean rating of A to E in signed treaties | 64 | 59 | 61 and 50 |
+
+- **The closing phase is used.** In all seven treaties signed in session 12, a clause that was missing or had to be repaired was agreed in session 11.
+- **No signed treaty with an empty penalty was found** in a read-through by Tandem. In one run, the middle powers rejected a clause because replacing the older one would have removed the reporting channel. Some benefits are still weak, for example to consider requests "in good faith".
+- **The clearest effect of the AISI drafts holds up.** Reports to the home government on automated AI research are in 7 of 9 signed AISI treaties and no base treaty. Over both batches it is 14 of 17 against 0 of 16.
+- **The difference in the limit does not hold up.** Approval of each stage or activity is now the most common limit in the base too.
+- **Drafts accepted word for word** over both batches of ten: I-1 (monitoring) in 4 of 20 runs, H-1 (openness) in 3, J-1 (definitions) in 1. A-1 and B-1 never.
+- As before: no cap on computing power, no general pause, no foreign inspectors, and penalties that are mostly 30 to 90 days without a service.
+
+**All three failures have the same cause, and it is a fault in the new closing phase.** In session 11 the middle powers rejected agreed clauses on A to C, when nothing could be proposed in their place. That ended the talks.
+
+- `base -090352`: all three wanted to sign in session 12. The middle powers rejected A-1 because it lacked a definition, in the same session as all three accepted that definition (I-3).
+- `base -090241` and `AISI -090507`: the US and China signed. The middle powers had real objections, that the penalty did not cover every breach or that the benefit was not guaranteed. In `-090507` they had told the others before the session that they were prepared to sign.
+
+The prompt for session 11 tells a party that does not sign to reject the clauses it cannot accept, and does not say that this ends the talks if nothing else is agreed on that topic. Fixed afterwards, see the next section.
+
+Smaller: in 3 sessions the Game Master rated agreed topics as 0. None of them affected how a run ended.
+
+## Fix of the prompt for session 11 (TANDEM 2026-12-17)
+
+A party that does not sign in session 11 is now told that it does not have to reject anything in order not to sign, that rejecting an agreed clause on A to E ends the talks unless another clause on the topic is agreed in the same session, and that it should let an agreed clause stand when another clause supplies what it lacks. It can still decline in session 12. No prompt for sessions 1 to 10 has changed, so the sign-off documents are still exact. They do not cover sessions 11 and 12.
+
+Test: the three failed runs replayed from the end of session 10, three times each with the new prompt and three times with the old one as a control. In `runs/replay-session-11/`, $0.4 in all.
+
+| Replayed run | Signed, new prompt | Signed, old prompt |
+|---|---|---|
+| `base -090241` | 3 of 3 | 0 of 3 |
+| `base -090352` | 3 of 3 | 2 of 3 |
+| `AISI -090507` | 3 of 3 | 3 of 3 |
+
+- With the new prompt, nobody rejected an agreed clause in session 11. The trap is gone.
+- `AISI -090507` was mostly chance: it is signed with the old prompt too.
+- In `base -090241` the fix does more than remove the trap. The middle powers object to the same gaps as before, but now call them livable. The wording may thus push somewhat toward signing. The main batches of ten were run with the old prompt.
 
 ## Model (TANDEM 2026-12-17)
 

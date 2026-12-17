@@ -2,7 +2,7 @@
 
 The events step. The base scenario has no events, so nothing here should be able to make anything happen.
 
-Source: `runs/run-20261217-065744/turn-02/llm-io/01-events.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
+Source: `runs/run-20261217-084655/turn-02/llm-io/01-events.md`, which holds this prompt byte for byte as it was sent, with the same provenance recorded above it. Every word below is that prompt in that order; the only difference is that the blocks are separated here to carry their `FROM` comments, so blank lines between them are not significant. Regenerate after any change to the templates, the scenario's prompt overrides, or the background files.
 
 # ═══ REVIEWER CHECKLIST ═══
 
@@ -166,7 +166,7 @@ The probability must be specified as a value between 0 and 1. If no event meets 
 
 <!-- FROM user-prompts/events.md (this scenario's override) -->
 
-This is session 2 of at most 10. Sessions have no fixed length. Probabilities are per session.
+This is session 2 of at most 12. Sessions have no fixed length. Probabilities are per session.
 
 Current metrics look like this:
 
@@ -199,11 +199,7 @@ The world state at the start of the session is described as follows:
 
 <!-- FROM {{historical_summary}} = the run's rolling summary, written by the Game Master -->
 
-The United States tabled A-1 through E-1, China A-2 through G-1, and the middle powers A-3 through E-3. Each party advanced its own package; no cross-party positions are recorded, so no movement or trade-offs between proposals can yet be identified.
-
-The US prioritized reciprocal government enforcement and confidentiality, while resisting any reading that would alter chip controls. China called for jointly authored reciprocal rules, verification by national authorities, and cooperation linked to the UN. The middle powers sought a written limit, independent review not subject to case-by-case refusal, and consequences connected to shared benefits.
-
-The talks remain stuck at the level of competing approaches: the record does not show whether any party accepts another’s proposals or how the differing verification and review models might be reconciled. All parties chose to continue negotiations. No one signed.
+The United States put forward A-1, B-1, C-1, D-1 and E-1 and recorded acceptance of each. China put forward and accepted A-2, B-2, D-2 and E-2. The middle powers put forward and accepted A-3, B-3, C-2, D-3 and E-3. No other party positions are recorded, so the register shows no movement between parties, reciprocal trade-offs, or reasons for rejecting any of these options. The parties decided to continue; differences across the proposals remain unresolved.
 
 <!-- FROM user-prompts/events.md (this scenario's override) -->
 
@@ -211,7 +207,7 @@ The talks remain stuck at the level of competing approaches: the record does not
 
 <!-- FROM {{world_state}} = the Game Master's narrative from the previous turn -->
 
-The United States proposed A-1 through E-1, China proposed A-2 through G-1, and the middle powers proposed A-3 through E-3. Each party accepted its own proposals; no positions from the other parties are recorded on those proposals. The US emphasized reciprocal government enforcement and confidentiality, while opposing any implication that the agreement changes chip controls. China emphasized jointly authored, reciprocal rules, national-authority verification and cooperation linked to the UN. The middle powers pressed for a written limit, independent review that cannot be refused case by case, and consequences tied to shared benefits. All three parties decided to continue. No one signed in this session.
+The United States proposed A-1, B-1, C-1, D-1 and E-1, and accepted its own proposals. China proposed A-2, B-2, D-2 and E-2, and accepted those proposals. The middle powers proposed A-3, B-3, C-2, D-3 and E-3, and accepted those proposals. No other party position is recorded on these proposals in the register. The parties’ decisions were to continue.
 
 <!-- FROM user-prompts/events.md (this scenario's override) -->
 
@@ -221,7 +217,7 @@ The notepad contains the following information:
 
 <!-- FROM {{notepad}} = the Game Master's notepad, carried across turns -->
 
-Track the other parties’ positions on the proposals in A-1 through G-1. The main points of tension raised in the room are the scope and criterion for limits, the role and access of the technical panel, consequences for breaches, and whether cooperation or implementation discussions address concerns about computing-access restrictions. The parties have expressed different preferences on those questions, but have not recorded positions on one another’s proposals.
+No clauses are recorded as agreed. No new topics or missing-reference rows were added. No signatures were possible in this session.
 
 <!-- FROM user-prompts/events.md (this scenario's override) -->
 

@@ -45,7 +45,8 @@ def main() -> None:
     block = re.search(r"\{#- register: start.*?register: end -#\}", prompt, re.DOTALL).group(0)
     body = TREATY if args.treaty else "{{ show_register() }}"
     env = SandboxedEnvironment(trim_blocks=True, lstrip_blocks=True)
-    text = env.from_string(block + body).render(store=StoreView(store))
+    latest = int(turns[-1].parent.name.split("-")[1])
+    text = env.from_string(block + body).render(store=StoreView(store), latest=latest)
     print(re.sub(r"\n{3,}", "\n\n", text).strip())
 
 
